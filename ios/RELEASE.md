@@ -2,6 +2,8 @@
 
 [Package for TestFlight](../.github/workflows/testflight.yml) builds an encrypted App Store package. A maintainer reviews and uploads the signed IPA from a trusted machine. Signing for a device, TestFlight distribution and App Store publication are separate steps.
 
+The workflow checks for the iOS 27 SDK or newer before signing, in preparation for [Apple’s April 2027 upload requirements](https://developer.apple.com/support/upcoming-requirements/). The app still runs on iOS and iPadOS 17 or newer. Use the default iOS workflow to check the simulator and unsigned device builds first.
+
 ## Set up the release environment
 
 1. Create a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) named `testflight`. Select deployment branches and tags, then allow exactly the branch `main`. Leave the tag list empty. Restrict changes to `main` and review workflow, project and build script changes before signing.

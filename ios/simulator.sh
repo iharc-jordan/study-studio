@@ -31,7 +31,7 @@ for runtime, entries in installed.items():
         identifier = device.get("deviceTypeIdentifier", "")
         if (".SimDeviceType." + kind + "-") not in identifier or version < (17,):
             continue
-        preferred = identifier.endswith((".iPhone-17-Pro", ".iPhone-16-Pro")) or "11-inch" in identifier
+        preferred = identifier.endswith((".iPhone-18-Pro", ".iPhone-17-Pro", ".iPhone-16-Pro")) or "11-inch" in identifier
         choices.append((version, preferred, identifier, runtime))
 if not choices:
     sys.exit("No compatible simulator found. Install an iOS 17 or newer simulator in Xcode.")

@@ -22,8 +22,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main'
     environment: testflight
-    # The standard Intel image has its own queue. Xcode still targets iOS devices.
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - name: Validate the build number
@@ -44,6 +43,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK $sdk"
+          [[ "${sdk%%.*}" -ge 27 ]]
           node --version
           command -v xcodegen >/dev/null || brew install xcodegen
           plutil -lint StudyStudio/Info.plist StudyStudio/PrivacyInfo.xcprivacy
