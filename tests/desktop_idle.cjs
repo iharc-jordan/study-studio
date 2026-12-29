@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
+const { readFileSync } = require('node:fs')
 const path = require('node:path')
 const { createInterface } = require('node:readline')
 const { chromium } = require('playwright')
@@ -47,6 +48,14 @@ async function main() {
     await page.reload()
     await page.waitForSelector('body[data-section=practice]')
     await checkImages(page)
+    const logo = 'data:image/svg+xml;base64,' + readFileSync(path.join(__dirname, '../web/mark.svg')).toString('base64')
+    assert.equal(await page.locator('.brand img').first().getAttribute('src'), logo)
+    // Extensions and other browser UI can temporarily annotate the tab icon.
+    // That artwork must never leak into an in-app navigation button.
+    await page.evaluate(() => {
+      document.querySelector('link[rel=icon]').href =
+        'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>')
+    })
     // A background heartbeat only keeps the helper alive. It should not
     // contact the tutor, update study time or trigger cloud traffic.
     const background = []
@@ -79,6 +88,9 @@ async function main() {
       await page.locator(`button[data-act=go][data-val="${section}"]:visible`).first().click()
       await page.waitForSelector(`body[data-section="${section}"]`)
       await checkImages(page, section === 'today' ? 2 : 0)
+      assert(await page.locator('.brand img').evaluateAll((images, expected) =>
+        images.length > 0 && images.every((image) => image.src === expected), logo),
+        'The tab icon replaced the in-app logo')
     }
     await page.setViewportSize({ width: 390, height: 844 })
     await checkImages(page, 2)

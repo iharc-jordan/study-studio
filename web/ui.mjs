@@ -7,11 +7,15 @@ export const html = (s) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 export const txt = (s) => html(s).replace(/\n/g, '<br>')
-// Use the copy bundled with this document, even on a first visit offline.
-// The relative path also supports an older launch document during an upgrade.
+// Capture the splash artwork before the first render replaces it. Browsers
+// and extensions can change the tab icon at any time, even after launch.
+const pictures = {
+  mark: globalThis.document?.querySelector('#app img[data-art="mark"]')?.getAttribute('src'),
+  playa: globalThis.document?.querySelector('meta[data-art="playa"]')?.content,
+  fire: globalThis.document?.querySelector('meta[data-art="fire"]')?.content,
+}
 export function artwork(name) {
-  const tag = globalThis.document?.head?.querySelector(`[data-art="${name}"]`)
-  return html(tag?.getAttribute(name === 'mark' ? 'href' : 'content') || `./${name}.svg`)
+  return html(pictures[name] || `./${name}.svg`)
 }
 export const icon = (name, size = 19) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(
