@@ -27,6 +27,8 @@ Fire material is for classroom study. Scores are self-assessments. They do not e
 
 Each installation starts with its own record. **Settings → Devices & backups** offers file transfer and private sync. Connecting requires a previously provisioned workspace.
 
+Once paired, each device syncs directly with the service. Your PC can be off. Wait for **Synced** before switching devices. If you studied offline, reopen that device’s app with a connection to send its changes.
+
 - On a connected device, select **Connect another device**. On the new device, choose **Connect your workspace** and scan the QR in the iOS app or enter the code. Review the incoming copy, then choose **Connect & sync**.
 - A pairing code grants full access. Keep it private. Use a trusted installation and a private device profile. The web app stores the code and local study record in that browser profile. The iOS app keeps the code in the device Keychain and the record in protected app storage.
 - Pause before switching devices and look for **Synced**. If two devices edit offline, compare the two versions and save both files before selecting one. Studio keeps the other copy locally until the next transfer.
@@ -57,10 +59,11 @@ python ios/check_bundle.py
 npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
 npx playwright install chromium
 node tests/browser.cjs
+node tests/clock.cjs
 node tests/desktop_idle.cjs
 ```
 
-The tests use disposable storage and synthetic records. The browser suite covers two isolated profiles, offline startup, a complete lesson, pausing the baseline, UI input, conflicts and backup handling. The [iOS workflow](.github/workflows/ios.yml) runs the Swift and interface tests on iPhone and iPad simulators. [Release packaging](ios/RELEASE.md) is separate from pull requests.
+The tests use disposable storage and synthetic records. The browser suite covers two isolated profiles, offline startup, a complete lesson, pausing the baseline, input focus, conflicts and backups. It also checks midnight in Playa while the device is in a different time zone, narrow desktop windows with scrollbars and the optional Windows TestFlight expiry display. The [iOS workflow](.github/workflows/ios.yml) runs the Swift and interface tests on iPhone and iPad simulators. [Release packaging](ios/RELEASE.md) is separate from pull requests.
 
 ### Project map
 

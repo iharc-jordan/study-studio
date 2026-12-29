@@ -74,9 +74,65 @@ async function checkEditorFocus(answer) {
 async function fits(p) {
   const width = await p.evaluate(async () => {
     await document.fonts.ready
-    return document.documentElement.scrollWidth - window.innerWidth
+    return document.documentElement.scrollWidth - document.documentElement.clientWidth
   })
   assert(width <= 1, `${await p.title()} overflows by ${width}px`)
+}
+async function sidebar(context) {
+  const p = await open(context)
+  await p.evaluate(async () => {
+    const { createDocument } = await import('./store.mjs')
+    const { openStorage } = await import('./platform.mjs')
+    const storage = await openStorage()
+    const { version } = await storage.read()
+    const catalog = await (await fetch('./data/catalog.json')).json()
+    const completed = Array.from({ length: 16 }, (_, i) => 'ES' + String(i + 1).padStart(2, '0'))
+    const cards = completed.map((unit) => ({ unit, due: '2020-01-01', reason: 'Space the recall' }))
+    const db = {
+      document: createDocument(catalog, { completed, cards }, 'Long Workspace Display Name'),
+      settings: { theme: 'light', speed: 1, reading: 'regular' },
+      link: null,
+      previous: null,
+    }
+    await storage.write(version, JSON.stringify(db))
+  })
+  await p.reload()
+  const badge = p.locator('#nav [data-val=review] small')
+  await badge.waitFor()
+  assert.equal(await badge.textContent(), '16')
+  // A full-page screenshot can hide scrollbars. Measure the live viewport
+  // with both a scrollable document and, for short windows, a scrolling sidebar.
+  for (const [width, height] of [[1036, 704], [991, 520], [1180, 580], [1181, 580]]) {
+    await p.setViewportSize({ width, height })
+    await fits(p)
+    const issues = await p.locator('#nav').evaluate((nav) => {
+      const issues = []
+      if (nav.scrollWidth > nav.clientWidth) issues.push('horizontal scroll')
+      if (innerHeight >= 704 && nav.scrollHeight > nav.clientHeight) issues.push('vertical scroll')
+      for (const button of nav.querySelectorAll('.brand, .navitem')) {
+        if (button.scrollWidth > button.clientWidth) issues.push('overflow ' + button.textContent)
+        const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          if (!node.textContent.trim()) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          if (range.getClientRects().length > 1) issues.push('wrapped ' + node.textContent)
+        }
+      }
+      return issues
+    })
+    assert.deepEqual(issues, [], `Sidebar at ${width} × ${height}: ${issues.join(', ')}`)
+    if (width === 1036) {
+      await action(p, 'go', 'review')
+      await p.waitForSelector('#nav [data-val=review][aria-current=page]')
+      // Stress the same badge with a three-digit count in the smaller windows.
+      await badge.evaluate((el) => (el.textContent = '136'))
+    }
+  }
+  await p.locator('#nav .profile').click()
+  await p.waitForSelector('dialog[open]')
+  await context.close()
+  console.log('Compact Windows sidebar, review count and workspace access passed.')
 }
 async function study(context) {
   const p = await open(context)
@@ -517,7 +573,17 @@ async function devices() {
 async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   url = 'http://127.0.0.1:' + server.address().port + '/'
-  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, headless: true })
+  browser = await chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    headless: true,
+    ignoreDefaultArgs: ['--hide-scrollbars'],
+    args: ['--disable-features=OverlayScrollbar'],
+  })
+  await sidebar(await browser.newContext({
+    viewport: { width: 1036, height: 704 },
+    deviceScaleFactor: 1.25,
+    serviceWorkers: 'block',
+  }))
   await study(await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }))
   await windows(await browser.newContext({ serviceWorkers: 'block' }))
   await storageFailures(await browser.newContext({ serviceWorkers: 'block' }))

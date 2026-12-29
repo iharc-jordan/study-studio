@@ -4,8 +4,10 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 import uuid
@@ -28,6 +30,79 @@ def fixture(root):
     (web / ".private/notes.js").write_bytes(b"private")
     (root / "outside.mjs").write_bytes(b"private")
     return web
+
+
+class TestFlightStatusTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(root)}))
+        self.path = root / "StudyStudioSynced" / "testflight.json"
+        self.path.parent.mkdir()
+        self.receipt = {"build": 7, "expires": "2028-02-29T23:59:59Z"}
+        with patch.object(server, "TutorAI"):
+            self.app = server.Desktop(fixture(root), production=True)
+
+    async def test_status_is_optional_local_and_read_only(self):
+        other = self.path.with_name("other.json")
+        other.write_text(json.dumps(self.receipt), encoding="utf-8")
+        with patch.object(server, "read_pairing") as pairing:
+            self.assertEqual(await self.app.handle("/status", {"path": str(other)}), {"ok": True})
+            self.assertFalse(self.path.exists())
+            raw = other.read_bytes()
+            self.path.write_bytes(raw)
+            self.assertEqual(await self.app.handle("/status", {}), {"ok": True, "testFlight": self.receipt})
+            self.assertEqual(self.path.read_bytes(), raw)
+            pairing.assert_not_called()
+        with patch.dict(os.environ, {"LOCALAPPDATA": ""}):
+            self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+        with patch.object(server, "_testflight_status") as read, patch.object(self.app, "production", False):
+            self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+            read.assert_not_called()
+
+    async def test_status_ignores_invalid_or_oversized_receipts(self):
+        valid = json.dumps(self.receipt).encode()
+        invalid = [
+            b"", b"\xff", b"{", b"[]", b"null", b"{}", b'{"build":7}',
+            b'{"build":9,' + valid[1:], b'{"extra":true,' + valid[1:],
+            valid + b" " * (server.MAX_RECEIPT + 1 - len(valid)),
+        ]
+        for build in (None, True, 0, -1, 7.0, "7"):
+            invalid.append(json.dumps({**self.receipt, "build": build}).encode())
+        for expires in (None, 7, "2027-02-29T05:00:00Z", "2027-01-02T24:00:00Z", "2027-1-2T05:00:00Z",
+                        "2027-01-02T05:00:00+00:00", "2027-01-02T05:00:00.000Z", "2027-01-02T05:00:00"):
+            invalid.append(json.dumps({**self.receipt, "expires": expires}).encode())
+        for raw in invalid:
+            with self.subTest(raw=raw):
+                self.path.write_bytes(raw)
+                self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+        self.path.unlink()
+        self.path.mkdir()
+        self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+
+    async def test_status_ignores_linked_file_or_folder(self):
+        if os.name == "nt":
+            # Standard Windows accounts may not be able to create links.
+            self.path.write_text(json.dumps(self.receipt), encoding="utf-8")
+            lstat = Path.lstat
+            for linked in (self.path, self.path.parent):
+                def describe(item):
+                    info = lstat(item)
+                    if item == linked:
+                        return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    return info
+                with patch.object(Path, "lstat", describe):
+                    self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+            return
+        other = self.path.parents[1] / "other"
+        other.mkdir()
+        target = other / self.path.name
+        target.write_text(json.dumps(self.receipt), encoding="utf-8")
+        self.path.symlink_to(target)
+        self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
+        self.path.unlink()
+        self.path.parent.rmdir()
+        self.path.parent.symlink_to(other, target_is_directory=True)
+        self.assertEqual(await self.app.handle("/status", {}), {"ok": True})
 
 
 class DesktopTests(unittest.IsolatedAsyncioTestCase):

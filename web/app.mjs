@@ -1,5 +1,6 @@
 import { filterJournal } from './journal.mjs'
-import { NOTE_KINDS } from './core/common.mjs'
+import { NOTE_KINDS, timestamp } from './core/common.mjs'
+import { request } from './core/engine.mjs'
 import {
   $,
   $$,
@@ -30,7 +31,7 @@ import {
 } from './platform.mjs'
 import { Workspace } from './store.mjs'
 import { screens, recoveredDraft } from './screens.mjs'
-import { controls } from './settings.mjs'
+import { controls, showTestFlight } from './settings.mjs'
 import { createPractice } from './practice.mjs'
 import { updateLab } from './labs.mjs'
 import { ensureOffline } from './offline.mjs'
@@ -192,6 +193,7 @@ function draw() {
     spanishKeys()
   }
   if (s.section === 'progress') filterJournal(data, viewName)
+  if (s.section === 'today' && desktop) showTestFlight()
 }
 function pageTop() {
   window.scrollTo(0, 0)
@@ -1114,6 +1116,7 @@ async function closeApp() {
   $('#app').innerHTML = '<div class="splash">Studio closed. Use the shortcut to reopen it.</div>'
   run = null
   data = null
+  clearTimeout(clockTimer)
   clearTimeout(store.timer)
 }
 async function bootstrap() {
@@ -1134,8 +1137,30 @@ async function bootstrap() {
     starting = false
   }
 }
+// Playa's greeting and study day change on whole hours. This timer also
+// runs on an idle dashboard, independently of sync and the study timer.
+const hourMs = 3600000
+let clockHour, clockTimer
+function checkClock() {
+  if (!data || closed || document.hidden) return
+  const now = Date.now()
+  const hour = Math.floor(now / hourMs)
+  if (clockHour === hour) return
+  clockHour = hour
+  clearTimeout(clockTimer)
+  clockTimer = setTimeout(checkClock, (hour + 1) * hourMs - now)
+  const newDay = data.date !== timestamp(now).slice(0, 10)
+  if (newDay) {
+    // Use the scheduler's ordering and held reviews, without reading storage
+    // or replacing an editor's snapshot with unrelated incoming changes.
+    const { date, cards, pilot, meter } = request(store.catalog, store.db.document.record, 'state', {}, now)
+    Object.assign(data, { date, cards, pilot, meter })
+  }
+  if (newDay || viewName === 'today') currentScreen().refreshClock(newDay)
+}
 function resume() {
   if (!data || closed || document.hidden) return
+  checkClock()
   if (bootstrapRetry && store.canBootstrap && safeToLoad()) bootstrap().catch(reportProblem)
   if (store.paired) store.sync()
   if (safeToLoad()) afterRemote()
@@ -1146,7 +1171,8 @@ let desktopUnavailable = false
 async function checkDesktop() {
   if (!desktop || closed) return
   try {
-    await local('status')
+    const status = await local('status')
+    if (!closed) showTestFlight(status.testFlight ?? null)
     desktopUnavailable = false
   } catch (error) {
     if (!closed && !document.hidden && !desktopUnavailable) {
@@ -1197,6 +1223,7 @@ async function boot() {
   if (!paired) await bootstrap()
   viewName = urlPage()
   await refresh(false)
+  checkClock()
   if (paired) store.sync()
   setInterval(() => {
     if (run && !run.finished && !document.hidden && (voice || Date.now() - lastActivity < 95000))
@@ -1204,8 +1231,12 @@ async function boot() {
   }, 25000)
   setInterval(() => {
     if (Date.now() - lastActivity < 300000) resume()
+    else checkClock()
   }, 45000)
-  if (desktop) setInterval(checkDesktop, 300000)
+  if (desktop) {
+    checkDesktop()
+    setInterval(checkDesktop, 300000)
+  }
   ensureOffline()
 }
 boot().catch((e) => {

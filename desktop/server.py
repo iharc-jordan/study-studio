@@ -2,12 +2,14 @@
 import argparse
 import asyncio
 from contextlib import suppress
+from datetime import datetime
 import http.client
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import time
@@ -29,6 +31,7 @@ HEALTH = b"study-studio-desktop-v2"
 IDLE = 4 * 60 * 60
 WAKE_GRACE = 10 * 60
 MAX_BODY = 1024 * 1024
+MAX_RECEIPT = 256
 STATIC_TYPES = {
     ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
     ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
@@ -95,6 +98,44 @@ def _reject(_):
     raise ValueError
 
 
+def _testflight_status():
+    """Read only the optional local build number and UTC expiration."""
+    root = Path(os.environ.get("LOCALAPPDATA", ""))
+    if not root.is_absolute() or root.anchor.startswith("\\\\"):
+        return None
+    path = root / "StudyStudioSynced" / "testflight.json"
+    try:
+        # Avoid following links or Windows junctions, including in the parent folders.
+        for item in (*reversed(path.parents), path):
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or (
+                os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                return None
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_RECEIPT:
+            return None
+        with path.open("rb") as source:
+            if not os.path.samestat(info, os.fstat(source.fileno())):
+                return None
+            raw = source.read(MAX_RECEIPT + 1)
+        if len(raw) != info.st_size:
+            return None
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_reject)
+        if not isinstance(data, dict) or data.keys() != {"build", "expires"}:
+            return None
+        build, expires = data["build"], data["expires"]
+        if type(build) is not int or build < 1:
+            return None
+        if not isinstance(expires, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", expires, re.ASCII
+        ):
+            return None
+        datetime.fromisoformat(expires)  # Reject impossible dates and times.
+        return data
+    except (OSError, ValueError):
+        return None
+
+
 def _headers(raw):
     lines = raw[:-4].decode("latin1").split("\r\n")
     method, target, version = lines[0].split(" ")
@@ -126,7 +167,8 @@ class Desktop:
 
     async def handle(self, path, body):
         if path == "/status":
-            return {"ok": True}
+            receipt = await asyncio.to_thread(_testflight_status) if self.production else None
+            return {"ok": True, "testFlight": receipt} if receipt else {"ok": True}
         if path == "/bootstrap":
             return {"pairing": read_pairing() if self.production else None}
         if path == "/quit":

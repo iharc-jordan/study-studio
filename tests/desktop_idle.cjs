@@ -22,6 +22,49 @@ async function checkImages(page, landscapes = 0) {
   assert.deepEqual(broken, [])
 }
 
+async function checkExpiry(browser, url) {
+  const page = await browser.newPage({ timezoneId: 'Asia/Tokyo', viewport: { width: 1036, height: 704 } })
+  page.setDefaultTimeout(9000)
+  let receipt = { build: 42, expires: '2031-03-29T22:10:00Z' }
+  const requests = []
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' || !req.url().startsWith(url)) requests.push(new URL(req.url()).pathname)
+  })
+  await page.route(url + 'desktop/status', (route) => route.fulfill({ json: { ok: true, testFlight: receipt } }))
+  await page.clock.install({ time: new Date('2031-02-28T23:54:30Z') })
+  await page.clock.pauseAt(new Date('2031-02-28T23:55:00Z'))
+  await page.goto(url)
+  await page.waitForSelector('.home')
+  const notice = page.locator('.home [data-act=testFlight]')
+  const dialog = page.locator('dialog[open]')
+  assert.equal(await notice.count(), 0)
+  await page.locator('[data-act=settings]:visible').first().click()
+  await dialog.locator('[data-act=testFlight]').click()
+  await dialog.getByText('Plan to renew on March 1, 2031').waitFor()
+  await dialog.locator('[data-act=close]').first().click()
+  await page.clock.fastForward(301000)
+  await notice.filter({ hasText: 'Build 42 expires March 29, 2031' }).waitFor()
+  await page.setViewportSize({ width: 320, height: 625 })
+  assert.equal(await notice.locator('b').evaluate((el) => el.getClientRects().length), 1)
+  await page.setViewportSize({ width: 1036, height: 704 })
+  await notice.click()
+  await dialog.getByText('Check for a new build').waitFor()
+  assert.match(await dialog.innerText(), /22:10 UTC/)
+  assert.match(await dialog.innerText(), /Review renewal → Create private build/)
+  await dialog.locator('[data-act=close]').first().click()
+  await page.clock.setSystemTime(new Date('2031-03-29T22:09:59Z'))
+  await page.clock.fastForward(301000)
+  await notice.filter({ hasText: 'Build 42 expired' }).waitFor()
+  receipt = { build: 43, expires: '2031-06-15T11:20:00Z' }
+  await page.clock.fastForward(301000)
+  await notice.waitFor({ state: 'detached' })
+  await page.locator('[data-act=settings]:visible').first().click()
+  await dialog.getByText('Build 43 expires June 15, 2031').waitFor()
+  assert(requests.every((path) => ['/desktop/status', '/desktop/bootstrap'].includes(path)))
+  await page.close()
+  console.log('Desktop expiry, renewal notice and updated date passed with a local fixture.')
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, headless: true })
   const service = spawn(
@@ -39,6 +82,7 @@ async function main() {
       }),
     ])
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
+    await checkExpiry(browser, url)
     const page = await browser.newPage()
     page.setDefaultTimeout(11000)
     await page.clock.install()

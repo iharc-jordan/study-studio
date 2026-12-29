@@ -54,6 +54,41 @@ const twoDocs = (a, b) =>
   `<div class="versions">${compareDoc('This device', a)}${compareDoc('Incoming copy', b)}</div>`
 const instructions =
   'Use a device already connected to Study Studio. Choose Settings → Devices & backups → Connect another device.'
+
+// Only the Windows installation that received a build receipt has this
+// information. Keep it out of the study record, backups and cloud sync.
+let testFlight = null
+const longDate = (time) =>
+  new Date(time).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+function buildInfo() {
+  if (!testFlight) return
+  const end = Date.parse(testFlight.expires)
+  const start = Date.parse(testFlight.expires.slice(0, 10)) - 28 * 86400000
+  const now = Date.now()
+  return {
+    label: `Build ${testFlight.build} ${now < end ? 'expires' : 'expired'} ${longDate(end)}`,
+    time: testFlight.expires.slice(11, 16) + ' UTC',
+    suggested: longDate(start),
+    due: now >= start,
+  }
+}
+export function showTestFlight(receipt = testFlight) {
+  if (!desktop) return
+  testFlight = Number.isSafeInteger(receipt?.build) && receipt.build > 0 &&
+    typeof receipt.expires === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(receipt.expires) &&
+    Number.isFinite(Date.parse(receipt.expires)) ? receipt : null
+  const info = buildInfo()
+  const existing = $('.home [data-act="testFlight"]')
+  if (!info?.due) return existing?.remove()
+  if (existing) {
+    const label = existing.querySelector('[data-build]')
+    if (label.textContent !== info.label) label.textContent = info.label
+    return
+  }
+  $('.home .pagehead')?.insertAdjacentHTML('afterend', button('testFlight',
+    `<span><b>TestFlight</b> · <span data-build>${html(info.label)}</span></span>${icon('ChevronRight', 16)}`,
+    'CalendarCheck', 'import-hint'))
+}
 export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
   let preview = null
   const d = $('#dialog')
@@ -79,6 +114,7 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
   }
   function settings() {
     const prefs = store.options
+    const build = buildInfo()
     modal(
       'Settings',
       `<div class="setting-list">
@@ -86,6 +122,7 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
     ${item('appearance', 'SlidersHorizontal', 'Name, appearance & audio', html({ system: 'Use device theme', light: 'Light', dark: 'Dark' }[prefs.theme]) + ' · ' + prefs.speed + '×')}
     ${native ? item('reminder', 'Bell', 'Practice reminder', 'Optional notification on this device') : ''}
     ${desktop ? item('allowance', 'AudioLines', 'Tutor & voice', 'Check signed-in Codex allowance') : ''}
+    ${build ? item('testFlight', 'CalendarCheck', 'TestFlight on iPhone & iPad', html(build.label)) : ''}
     ${!desktop && !native ? item('webOptions', 'Download', 'Offline study & installation', html(cacheStatus())) : ''}
     ${item('library', 'LibraryBig', 'Library', 'Sources, dates and scope')}
     ${item('privacy', 'ShieldCheck', 'About & privacy', 'How your work is stored')}
@@ -317,6 +354,19 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
         close()
         toast(r.enabled ? 'Reminder saved.' : 'Reminder off.')
         return
+      }
+      case 'testFlight': {
+        const build = buildInfo()
+        if (!build) return settings()
+        return modal(
+          'TestFlight on iPhone & iPad',
+          `<p><b>${html(build.label)} at ${html(build.time)}.</b> This is the last private build confirmed on this PC.</p>
+          <h3>${build.due ? 'Check for a new build' : 'Plan to renew on ' + html(build.suggested)}</h3>
+          <p>Open <b>Study Studio - TestFlight</b> in Windows Start. Check the current build, then choose <b>Review renewal → Create private build</b> when needed.</p>
+          <p>Keep this PC online until the build is ready. In TestFlight, tap <b>Update</b> or enable <b>Automatic Updates</b>.</p>
+          <p class="caption">You can turn off this PC for everyday sync. The desktop and web apps keep working after a TestFlight build expires.</p>
+          ${button('settings', 'Settings', 'ArrowLeft', 'link')}`,
+        )
       }
       case 'allowance':
         return modal(

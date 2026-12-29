@@ -197,12 +197,12 @@ export function screens({
         ? `<div class="resume">${icon('CheckCheck', 22)}<div><b>${dayCount === 1 ? 'One activity done' : dayCount + ' activities done'} today</b><small>Keep going or come back later.</small></div>${button('quick', 'Next review', 'ArrowRight', 'secondary')}</div>`
         : ''
     return `<div class="home">${title(intro(store.name), '', date(data.date, { weekday: 'long', month: 'long', day: 'numeric' }), button('note', 'Add note', 'Plus', 'secondary'))}
-  ${connectHint()}${banner}
+  ${connectHint()}${current ? banner : `<div data-clock="completed">${banner}</div>`}
   <div class="two course-pair">${list(courses, courseCard)}</div>
-  <section class="lower"><div><div class="between headrow"><h2>${up.length ? 'Suggested reviews' : 'Your reviews'}</h2>${go('review', up.length ? 'View all ' + due().length : 'Schedule')}</div>
-   <div class="paper">${up.length ? list(up, row) : `<div class="quiet">${icon('CalendarCheck', 24)}<div><b>${data.cards.length ? 'All caught up' : 'Room for your first review'}</b><p>${data.cards.length ? 'Next check on ' + date(data.cards[0].due) + '.' : 'Finish a lesson to get a new example tomorrow.'}</p></div></div>`}</div>
+  <section class="lower"><div><div class="between headrow" data-clock="heading"><h2>${up.length ? 'Suggested reviews' : 'Your reviews'}</h2>${go('review', up.length ? 'View all ' + due().length : 'Schedule')}</div>
+   <div class="paper" data-clock="suggestions">${up.length ? list(up, row) : `<div class="quiet">${icon('CalendarCheck', 24)}<div><b>${data.cards.length ? 'All caught up' : 'Room for your first review'}</b><p>${data.cards.length ? 'Next check on ' + date(data.cards[0].due) + '.' : 'Finish a lesson to get a new example tomorrow.'}</p></div></div>`}</div>
   </div>
-  <div><div class="between headrow"><h2>Quick practice</h2></div><div class="paper quick">
+  <div><div class="between headrow"><h2>Quick practice</h2></div><div class="paper quick" data-clock="quick">
    ${first ? button('quick', `<span><b>Three-minute review</b><small>${focus}</small></span>${icon('ChevronRight')}`, 'Timer', 'row') : ''}
    ${button('go', '<span><b>Conversation</b><small>10 interactive Playa scenes</small></span>' + icon('ChevronRight'), 'AudioLines', 'row', 'practice')}
    ${button('go', baseline ? `<span><b>Baseline overview</b><small>${data.academy.compared} of ${data.academy.total} compared</small></span>${icon('ChevronRight')}` : '<span><b>Training map</b><small>Explore 72 fire subjects</small></span>' + icon('ChevronRight'), 'Map', 'row', baseline ? 'fire' : 'map')}
@@ -318,9 +318,9 @@ export function screens({
       title('Review', 'Try one to three checks. You can leave the rest for another day.', metaDate()) +
       `<div class="filters">${list(['all', ...courses], (k) => button('filter', k === 'all' ? 'All courses' : labels[k], symbols[k] || '', 'chip ' + (k === reviewCourse ? 'selected' : ''), k))}</div>
  ${data.academy.pending && reviewCourse !== 'es' ? `<p class="notice">Fire reviews are on hold for the baseline. ${go('fire', 'Open ' + data.academy.next)}</p>` : ''}
- <div class="between headrow"><h2>Ready now ${pill(listRows(true).length)}</h2>${listRows(true).length ? button('review', 'Start review', 'Play', 'primary', listRows(true)[0].unit) : ''}</div>
- <div class="paper">${list(listRows(true), row) || empty('No more reviews due today.')}</div>
- <h2 class="group">Coming up</h2><div class="paper">${list(listRows(false), row) || empty('Finish a lesson to plan your next review.')}</div>
+ <div class="between headrow" data-clock="heading"><h2>Ready now ${pill(listRows(true).length)}</h2>${listRows(true).length ? button('review', 'Start review', 'Play', 'primary', listRows(true)[0].unit) : ''}</div>
+ <div class="paper" data-clock="ready">${list(listRows(true), row) || empty('No more reviews due today.')}</div>
+ <h2 class="group">Coming up</h2><div class="paper" data-clock="upcoming">${list(listRows(false), row) || empty('Finish a lesson to plan your next review.')}</div>
  <p class="caption">Your comparison schedules the next check. A replay, help and a repeated example are recorded separately. Classroom self-review cannot validate practical skills.</p>`
     )
   }
@@ -767,5 +767,61 @@ export function screens({
     }
     return (Object.hasOwn(routes, viewName) ? routes[viewName] : home)()
   }
-  return { page, nav, topbar, tabs, filterSources, section }
+  function refreshClock(newDay) {
+    const greeting = $('.home .pagehead h1')
+    if (greeting) {
+      const text = intro(store.name)
+      if (greeting.innerHTML !== text) greeting.innerHTML = text
+    }
+    if (!newDay) return
+
+    const count = due().length
+    for (const item of $$('.navitem[data-val="review"]')) {
+      const badge = item.querySelector('small')
+      if (count) {
+        const label = badge || item.appendChild(document.createElement('small'))
+        label.textContent = count
+      } else badge?.remove()
+    }
+    if (viewName === 'progress') {
+      $('.weekly .week').outerHTML = week()
+      $('.weekly > p').innerHTML = weekly()
+    }
+    if (viewName !== 'today' && viewName !== 'review') return
+    $('#page .pagehead .eyebrow').textContent = metaDate()
+    // Only refresh the time-sensitive groups. Keep the focused button in
+    // the document even when another review joins the list ahead of it.
+    const fresh = document.createElement('template')
+    fresh.innerHTML = page()
+    for (const group of $$('#page [data-clock]')) {
+      const next = fresh.content.querySelector(`[data-clock="${group.dataset.clock}"]`)
+      if (!next || group.isEqualNode(next)) continue
+      const active = document.activeElement
+      if (!group.contains(active)) {
+        group.replaceChildren(...next.childNodes)
+        continue
+      }
+      const match = [...next.children].find(
+        (el) => el.dataset.act === active.dataset.act && el.dataset.val === active.dataset.val,
+      )
+      if (match && active.parentElement === group) {
+        for (const node of [...group.childNodes]) if (node !== active) node.remove()
+        while (match.previousSibling) group.prepend(match.previousSibling)
+        while (match.nextSibling) group.append(match.nextSibling)
+        active.replaceChildren(...match.childNodes)
+      } else {
+        // A disappearing action can safely retire once the user leaves it.
+        const badge = next.querySelector('.pill')
+        if (badge) group.querySelector('.pill').textContent = badge.textContent
+        const day = data.date
+        function retire(event) {
+          if (group.contains(event.relatedTarget)) return
+          group.removeEventListener('focusout', retire)
+          if (group.isConnected && day === data.date) group.replaceChildren(...next.childNodes)
+        }
+        group.addEventListener('focusout', retire)
+      }
+    }
+  }
+  return { page, nav, topbar, tabs, filterSources, section, refreshClock }
 }
