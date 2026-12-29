@@ -4,6 +4,11 @@ import XCTest
 final class StudyStudioUITests: XCTestCase {
     @MainActor
     private func capture(_ name: String) {
+        // The accessibility tree can be ahead of the composited WebKit frame
+        // during a cold launch. Wait for that frame before saving the image.
+        if name != "Failure" {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.8))
+        }
         let image = XCUIScreen.main.screenshot().pngRepresentation
         let attachment = XCTAttachment(data: image, uniformTypeIdentifier: UTType.png.identifier)
         attachment.name = "\(name).png"

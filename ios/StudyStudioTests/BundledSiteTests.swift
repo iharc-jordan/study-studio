@@ -66,7 +66,7 @@ final class BundledSiteTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertEqual(controller.loading, .ready)
-        let result = try await browser.callAsyncJavaScript("""
+        let script = """
             const send = body => window.webkit.messageHandlers.studio.postMessage(body)
             const record = await send({action: 'read'})
             if (!Number.isInteger(record.version)) return 'read: ' + record.error
@@ -120,7 +120,21 @@ final class BundledSiteTests: XCTestCase {
                 return 'stale write replaced progress'
             } catch (e) { if (e.code !== 'sync_conflict') return 'unexpected conflict' }
             return (await vault.unseal(keys, payload, 1)).note
-            """, arguments: ["code": WebVaultFixture.code, "hash": WebVaultFixture.hash], in: nil, in: .page)
-        XCTAssertEqual(result as? String, "studio")
+            """
+        // Select the callback explicitly. With a default nil handler the overload
+        // can otherwise finish before the asynchronous JavaScript has run.
+        let result: String = try await withCheckedThrowingContinuation { continuation in
+            browser.callAsyncJavaScript(script, arguments: [
+                "code": WebVaultFixture.code, "hash": WebVaultFixture.hash
+            ], in: nil, in: .page) { reply in
+                switch reply {
+                case .success(let value):
+                    continuation.resume(returning: value as? String ?? "missing bridge result")
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+        XCTAssertEqual(result, "studio")
     }
 }

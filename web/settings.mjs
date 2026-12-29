@@ -12,6 +12,7 @@ import {
 } from './platform.mjs'
 import { displayCode } from './vault.mjs'
 import { summary, pristine } from './store.mjs'
+import { cacheStatus, webOptions, installWeb, ensureOffline } from './offline.mjs'
 
 const choice = (id, caption, current, options) =>
   `<label>${caption}<select id="${id}">${list(options, ([key, text]) => `<option value="${key}" ${current === key ? 'selected' : ''}>${text}</option>`)}</select></label>`
@@ -25,11 +26,27 @@ const item = (action, ico, name, detail, v = '') =>
   )
 function compareDoc(label, doc) {
   const m = summary(doc)
-  const date = new Date(m.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const date = new Date(m.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+  const excerpt = (text) => html(text.length > 140 ? text.slice(0, 140) + '…' : text)
+  const drafts = doc.record.runs
+    .filter((r) => !r.finished && r.draft)
+    .sort((a, b) => b.touched.localeCompare(a.touched))
+    .slice(0, 3)
+  const notes = doc.record.notes
+    .filter((n) => n.course === 'es')
+    .slice(-2)
+    .reverse()
+  const preview =
+    drafts.length || notes.length
+      ? `<details><summary>Preview</summary>
+      ${list(drafts, (r) => `<p><b>${html(r.unit)} draft</b><br>${excerpt(r.draft)}</p>`)}
+      ${list(notes, (n) => `<p><b>Spanish note</b><br>${excerpt(n.text)}</p>`)}
+    </details>`
+      : ''
   return `<div class="docsummary">${meta(html(label))}<strong>${html(m.name || 'Study Studio')}</strong><small>${html(date)}</small>
   ${line('Finished here', m.finished)}${line('Earlier lessons', m.earlier)}
   ${line('Active · drafts', m.active + ' · ' + m.drafts)}${line('Baseline answers', m.baseline)}
-  ${line('Notes · review cards', m.notes + ' · ' + m.cards)}</div>`
+  ${line('Notes · review cards', m.notes + ' · ' + m.cards)}${preview}</div>`
 }
 const twoDocs = (a, b) =>
   `<div class="versions">${compareDoc('This device', a)}${compareDoc('Incoming copy', b)}</div>`
@@ -60,6 +77,7 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
     ${item('appearance', 'SlidersHorizontal', 'Name, appearance & audio', html({ system: 'Use device theme', light: 'Light', dark: 'Dark' }[prefs.theme]) + ' · ' + prefs.speed + '×')}
     ${native ? item('reminder', 'Bell', 'Practice reminder', 'Optional notification on this device') : ''}
     ${desktop ? item('allowance', 'AudioLines', 'Tutor & voice', 'Check signed-in Codex allowance') : ''}
+    ${!desktop && !native ? item('webOptions', 'Download', 'Offline study & installation', html(cacheStatus())) : ''}
     ${item('library', 'LibraryBig', 'Library', 'Sources, dates and scope')}
     ${item('privacy', 'ShieldCheck', 'About & privacy', 'How your work is stored')}
    </div>
@@ -82,8 +100,9 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
     ${store.db.link ? button('disconnect', 'Disconnect', '', 'link') : ''}</div>`,
     )
   }
-  function showConflict() {
-    const p = store.problem
+  async function showConflict() {
+    const p = await store.comparison()
+    if (!d.open) return
     if (!p) return syncPanel()
     modal(
       'Two copies changed',
@@ -116,6 +135,14 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
     switch (action) {
       case 'settings':
         return settings()
+      case 'webOptions':
+        return webOptions()
+      case 'installWeb':
+        return installWeb()
+      case 'updateWeb':
+        await ensureOffline()
+        if ($('#web-ready')) toast(cacheStatus())
+        return
       case 'appearance':
         return modal(
           'Make it yours',
@@ -159,12 +186,20 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
       case 'resolve':
         return showConflict()
       case 'chooseCopy':
-        await store.resolve(v)
+        try {
+          await store.resolve(v)
+        } catch (e) {
+          if (e.code !== 'storage_conflict') throw e
+          await showConflict()
+          toast('The saved copies changed. Review the updated details before choosing.')
+          return
+        }
         await changed()
         return
       case 'backupConflict':
+        if (!store.problem) return showConflict()
         return download(
-          JSON.stringify(v === 'remote' ? store.problem.remote.document : store.problem.current),
+          v === 'remote' ? JSON.stringify(store.problem.remote.document) : await store.backup(),
           v === 'remote' ? 'Incoming' : 'Device',
         )
       case 'disconnect':

@@ -2,7 +2,7 @@
 // record, apply one request, then commit only if it succeeded. All responses
 // are detached so UI edits never mutate a saved answer or the course catalog.
 import {
-  SCHEMA, addNote, card, checkEdition, checkRevision, clock, copy, ensure, text, timestamp
+  SCHEMA, addNote, reviseNote, card, checkEdition, checkRevision, clock, copy, ensure, text, timestamp
 } from './common.mjs'
 import { baseline, baselineView, submitBaseline } from './academy.mjs'
 import { audioLine, begin, lessonView, replaceAudio, submitLesson } from './lessons.mjs'
@@ -38,6 +38,10 @@ function dispatch(catalog, record, path, body, stamp) {
       return view(catalog, record, begin(catalog, record, body, stamp, pending))
     case 'note':
       addNote(record, body, stamp)
+      return {}
+    case 'edit_note':
+    case 'delete_note':
+      reviseNote(record, body, path === 'delete_note')
       return {}
   }
   const run = record.runs.find(r => r.id === body.id)

@@ -10,14 +10,14 @@ Study everyday Mexican Spanish and revisit fire science through short scenarios,
 | --- | --- |
 | iPhone or iPad | Install the private build from TestFlight with your invitation. Requires iOS or iPadOS 17 or newer. [Build from source](ios/README.md) |
 | Windows | Double-click [Study Studio.cmd](desktop/Study%20Studio.cmd) in a local checkout. The [Windows app](desktop/README.md) includes optional typed and live voice tutoring through a signed-in Codex client. |
-| Web | Open the hosted site in a modern browser. On a supported device, use the browser’s Install or Add to Home Screen command. Load it online once and let the offline installation finish. |
+| Web | [Open Study Studio](https://study-studio-tawny.vercel.app/). Let the offline installation finish while online. On a supported device, use the browser’s Install or Add to Home Screen command. |
 
 ## A first session
 
 1. Choose **Español** for an everyday situation. Predict a response, try speaking it, then use the example to refine your answer. Practice contains ten interactive conversations set in Playa del Carmen.
 2. Choose **Bomberos** for the baseline. Work from memory. Use **I don’t recall** when needed or flag an unclear question. Feedback follows each set. Completing the baseline unlocks a personal plan and the fire lessons.
 3. Choose **Pause & save** to continue later. **Review** offers a different example when a card is due. Give an honest confidence estimate and compare your wording with the criteria. Waiting longer does not count as a failed attempt.
-4. Check **Progress** for recent comparisons, active time, notes and skills to revisit. The schedule uses Playa del Carmen time. Optional iOS reminders use local device time.
+4. Check **Progress** for active time and skills to revisit. Use **History** to reopen a comparison and **Notebook** to find and edit questions, field reports and takeaways. A search for `cafe` also finds `café`. The schedule uses Playa del Carmen time. Optional iOS reminders use local device time.
 
 Fire material is for classroom study. Scores are self-assessments. They do not establish practical competency, current protocols or authorization. Check the source dates and scope in Library. Use formal training and follow the applicable authority’s guidance in the field.
 

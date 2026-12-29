@@ -1,6 +1,6 @@
 import { request, createRecord, validateCatalog, validateRecord } from './core/engine.mjs'
 import { keysFor, normalizeCode, Vault } from './vault.mjs'
-import { conflict } from './platform.mjs'
+import { conflict, native } from './platform.mjs'
 
 const revisionId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -10,6 +10,71 @@ const clone = (value) => JSON.parse(JSON.stringify(value))
 const noChanges = new Set(['state', 'view', 'audio', 'context'])
 const timingOnly = new Set(['touch', 'pause'])
 const initialSettings = { theme: 'system', speed: 1, connectedOnce: false }
+// The progress row and the pairing code have separate stores. Only the short
+// local commit needs exclusion across windows. Never hold the lock over a fetch.
+let pairSerial = Promise.resolve()
+async function pairingLock(apply) {
+  let entered = false
+  if (!native && globalThis.location?.protocol !== 'studio:') {
+    try {
+      const locks = globalThis.navigator?.locks
+      if (locks)
+        return await locks.request('study-studio-pairing-v1', () => {
+          entered = true
+          return apply()
+        })
+    } catch (e) {
+      // Some origins expose the API but deny access. Never repeat a failed commit.
+      if (entered) throw e
+    }
+  }
+  const pending = pairSerial.then(apply)
+  pairSerial = pending.catch(() => {})
+  return pending
+}
+const sameSession = (a, b) => a?.pairingVersion === b?.pairingVersion && a?.link?.hash === b?.link?.hash
+
+// A passive clock tick doesn't change the answers. Preserve the higher clock
+// on each shared run and day without double counting overlapping study time.
+// A restored workspace can omit runs, so never resurrect an absent lesson.
+function mergeTiming(target, source) {
+  const runs = new Map(source.record.runs.map((run) => [run.id, run]))
+  const courses = new Set()
+  let changed = false
+  function increase(item, key, value) {
+    if (value > item[key]) {
+      item[key] = value
+      changed = true
+    }
+  }
+  for (const run of target.record.runs) {
+    const other = runs.get(run.id)
+    if (!other || run.unit !== other.unit || run.mode !== other.mode || run.started !== other.started)
+      continue
+    courses.add(run.course)
+    increase(run, 'seconds', other.seconds)
+    if (!run.finished) increase(run, 'touched', other.touched)
+    for (const day of other.studyDays) {
+      if (!run.studyDays.includes(day)) {
+        run.studyDays.push(day)
+        changed = true
+      }
+    }
+  }
+  const activity = new Map(target.record.activity.map((x) => [x.day + x.course, x]))
+  for (const item of source.record.activity) {
+    if (!courses.has(item.course)) continue
+    const entry = activity.get(item.day + item.course)
+    if (entry) increase(entry, 'seconds', item.seconds)
+    else {
+      target.record.activity.push({ ...item })
+      changed = true
+    }
+  }
+  if (changed && Date.parse(source.savedAt) > Date.parse(target.savedAt)) target.savedAt = source.savedAt
+  return changed
+}
+
 export function createDocument(catalog, seed = {}, name = '') {
   return {
     format: 'study-studio/1',
@@ -62,7 +127,7 @@ const fresh = (catalog) => ({
   previous: null,
 })
 const checkpoint = (db, doc) => {
-  if (!pristine(db.document) && db.document.id !== doc.id) db.previous = db.document
+  if (!pristine(db.document) && !equal(db.document, doc)) db.previous = db.document
 }
 function checkDB(catalog, db) {
   validateDocument(catalog, db.document)
@@ -114,11 +179,21 @@ export class Workspace {
   }
   async init() {
     await this.transaction((db) => db, true)
-    const code = await this.storage.getPairing()
+    return this
+  }
+  async loadPairing() {
+    clearTimeout(this.timer)
+    this.problem = null
+    this.vault = null
     if (this.db.link) {
-      if (code) {
-        const keys = await keysFor(code)
-        if (keys.hash === this.db.link.hash) this.vault = this.makeVault(keys)
+      try {
+        const code = await this.storage.getPairing()
+        if (code) {
+          const keys = await keysFor(code)
+          if (keys.hash === this.db.link.hash) this.vault = this.makeVault(keys)
+        }
+      } catch {
+        // A temporarily unavailable key must not block access to local work.
       }
       if (!this.vault)
         this.show(
@@ -127,14 +202,19 @@ export class Workspace {
           'The pairing code is missing on this device. Enter it again to resume sync.',
         )
       else this.show('pending', 'Checking sync', 'Checking the private workspace for a newer copy.')
-    }
-    return this
+    } else this.show('local', 'On this device', 'Disconnected. The local record remains on this device.')
   }
   async refresh() {
     const row = await this.storage.read()
     if (this.version !== row.version) {
+      const old = this.db
       this.db = row.value === null ? fresh(this.catalog) : checkDB(this.catalog, JSON.parse(row.value))
       this.version = row.version
+      if (!sameSession(old, this.db) && (old || this.db.link)) await this.loadPairing()
+      else if (this.problem && !this.matchesConflict(this.db, this.problem)) {
+        this.problem = null
+        this.show('pending', 'Checking sync', 'Another window updated the workspace.')
+      }
     }
     return this.db
   }
@@ -187,18 +267,21 @@ export class Workspace {
     return this.transaction((db) => clone(db.document))
   }
   async code() {
+    await this.readDocument()
     const code = await this.storage.getPairing()
     if (
       !code ||
       !this.paired ||
       normalizeCode(code) !== code ||
-      (await keysFor(code)).hash !== this.db.link.hash
+      (await keysFor(code)).hash !== this.db.link?.hash
     )
       throw new Error('Reconnect this device before sharing the code.')
     return code
   }
-  markChanged(db) {
-    db.document.id = revisionId()
+  markChanged(db, timing = false) {
+    // Old local records acquire their last synced content ID on the next edit.
+    if (db.link && !db.link.dirty) db.link.syncedId = this.db.document.id
+    if (!timing) db.document.id = revisionId()
     db.document.savedAt = stamp()
     if (db.link) db.link.dirty = true
   }
@@ -206,12 +289,23 @@ export class Workspace {
     path = path.replace(/^\//, '')
     const write = !noChanges.has(path),
       update = write && !timingOnly.has(path)
+    let firstTick = false
     const result = await this.transaction((db) => {
-      const result = request(this.catalog, db.document.record, path, body)
-      if (update) this.markChanged(db)
+      const record = db.document.record
+      const run = timingOnly.has(path) ? record.runs.find((r) => r.id === body.id) : null
+      const seconds = run?.seconds,
+        days = run?.studyDays?.length
+      const result = request(this.catalog, record, path, body)
+      if (run && (run.seconds !== seconds || run.studyDays.length !== days)) {
+        firstTick = !db.link?.dirty
+        this.markChanged(db, true)
+      }
+      if (update && (!['begin', 'played'].includes(path) || !equal(this.db.document.record, record)))
+        this.markChanged(db)
       return result
     }, write)
-    if (update) this.queue(path === 'draft' ? 1400 : 100)
+    if (update && this.db.link?.dirty) this.queue(path === 'draft' ? 1400 : 100)
+    if (path === 'touch' && firstTick) this.queue(12000)
     if (path === 'pause' && this.db.link?.dirty) this.queue(10)
     return result
   }
@@ -266,24 +360,57 @@ export class Workspace {
   }
   async previewPair(input) {
     const code = normalizeCode(input)
+    const preview = await this.transaction((db) => ({
+      current: clone(db.document),
+      pairingVersion: db.pairingVersion,
+      link: clone(db.link),
+    }))
     const vault = this.makeVault(await keysFor(code))
+    if (preview.link && preview.link.hash !== vault.keys.hash)
+      throw new Error('Disconnect this workspace before opening a different one.')
     const remote = await vault.read()
     if (remote.document) validateDocument(this.catalog, remote.document)
-    const current = await this.readDocument()
-    if (this.db.link && this.db.link.hash !== vault.keys.hash)
-      throw new Error('Disconnect this workspace before opening a different one.')
-    return { vault, remote, current, code }
+    if (preview.link && remote.revision < preview.link.revision)
+      throw new Error('An older remote version was found. Studio kept this device’s work.')
+    await this.transaction((db) => this.checkPreview(db, preview))
+    return { ...preview, vault, remote, code }
+  }
+  checkPreview(db, preview) {
+    if (
+      !sameSession(db, preview) ||
+      db.link?.revision !== preview.link?.revision ||
+      db.document.id !== preview.current.id
+    )
+      throw conflict()
+  }
+  async changePairing(code, check, apply) {
+    return pairingLock(async () => {
+      await this.transaction(check)
+      const old = await this.storage.getPairing()
+      await this.storage.setPairing(code)
+      try {
+        await this.transaction((db) => {
+          check(db)
+          apply(db)
+          db.pairingVersion = (db.pairingVersion || 0) + 1
+          db.settings.connectedOnce = true
+        }, true)
+      } catch (e) {
+        await this.storage.setPairing(old || null)
+        throw e
+      }
+    })
   }
   async connect(preview) {
-    const { vault, remote, current, code } = preview
+    const { vault, remote, code } = preview
     if (this.synchronizing) await this.synchronizing
     if (remote.document) validateDocument(this.catalog, remote.document)
-    const old = await this.storage.getPairing()
-    await this.storage.setPairing(code)
-    try {
-      await this.transaction((db) => {
-        if (db.document.id !== current.id) throw conflict()
-        if (db.link && db.link.hash !== vault.keys.hash) throw conflict()
+    await this.changePairing(
+      code,
+      (db) => this.checkPreview(db, preview),
+      (db) => {
+        // Replacing a missing pairing code should never roll back offline edits.
+        if (db.link?.dirty) return
         if (remote.document) {
           checkpoint(db, remote.document)
           db.document = clone(remote.document)
@@ -291,31 +418,31 @@ export class Workspace {
         db.link = {
           hash: vault.keys.hash,
           revision: remote.revision,
+          syncedId: remote.document?.id || null,
           dirty: !remote.document,
           lastSync: remote.updated || null,
         }
-        db.settings.connectedOnce = true
-      }, true)
-    } catch (e) {
-      await this.storage.setPairing(old || null)
-      throw e
-    }
+      },
+    )
     this.vault = vault
     this.problem = null
-    if (!remote.document) this.queue(10)
+    if (this.db.link.dirty) this.queue(10)
     else this.synced()
   }
   async disconnect() {
+    const session = this.db
     clearTimeout(this.timer)
     if (this.synchronizing) await this.synchronizing
-    await this.transaction((db) => {
-      db.link = null
-      db.settings.connectedOnce = true
-    }, true)
-    await this.storage.setPairing(null)
-    this.vault = null
-    this.problem = null
-    this.show('local', 'On this device', 'Disconnected. The local record remains on this device.')
+    await this.changePairing(
+      null,
+      (db) => {
+        if (!sameSession(db, session)) throw conflict()
+      },
+      (db) => {
+        db.link = null
+      },
+    )
+    await this.loadPairing()
   }
   queue(delay = 250) {
     if (!this.paired || this.problem) return
@@ -330,10 +457,15 @@ export class Workspace {
   }
   sync() {
     if (this.synchronizing) return this.synchronizing
-    if (!this.paired || this.problem) return Promise.resolve(false)
+    if (!this.paired) return Promise.resolve(false)
     clearTimeout(this.timer)
     this.synchronizing = this.reconcile()
+      .then((done) => {
+        if (done && this.paired && this.db.link.dirty && !this.problem) this.queue()
+        return done
+      })
       .catch((e) => {
+        if (!this.paired) return false
         this.show('error', e.code === 'network' ? 'Offline' : 'Check sync', e.message)
         if (e.code === 'network' && this.auto) {
           clearTimeout(this.timer)
@@ -343,14 +475,17 @@ export class Workspace {
       })
       .finally(() => {
         this.synchronizing = null
-        if (this.paired && this.db.link.dirty && !this.problem && this.status.kind !== 'error') this.queue()
       })
     return this.synchronizing
   }
-  async reconcile() {
-    const snap = await this.transaction((db) => ({ link: clone(db.link), doc: clone(db.document) }))
+  async reconcile(retry = true) {
+    const snap = await this.transaction((db) => ({
+      pairingVersion: db.pairingVersion,
+      link: clone(db.link),
+      doc: clone(db.document),
+    }))
     const remote = this.vault
-    if (!snap.link || !remote || remote.keys.hash !== snap.link.hash) return false
+    if (this.problem || !snap.link || !remote || remote.keys.hash !== snap.link.hash) return false
     const base = snap.link.revision
     this.show('syncing', 'Syncing', 'Checking for newer work on your other devices.')
     let result
@@ -366,22 +501,41 @@ export class Workspace {
     if (info.revision < base)
       throw new Error('An older remote version was found. Studio kept this device’s work.')
     const change = await this.transaction((db) => {
-      if (!db.link || db.link.hash !== snap.link.hash || db.link.revision !== base) return 'stale'
-      const same = info.document?.id === db.document.id
-      if (result || same) {
-        db.link.dirty = !same && db.document.id !== snap.doc.id
+      if (!sameSession(db, snap) || db.link.revision !== base) return 'stale'
+      let changed = false
+      if (result) {
+        db.link.syncedId = snap.doc.id
+        db.link.dirty = !equal(db.document, snap.doc)
       } else if (info.document) {
-        if (db.link.dirty) return 'conflict'
-        if (!this.canReceive()) return 'deferred'
-        checkpoint(db, info.document)
-        db.document = clone(info.document)
+        const incoming = info.document
+        const same = incoming.id === db.document.id
+        const localEdit = db.link.dirty && db.document.id !== db.link.syncedId
+        changed = !same && incoming.id !== db.link.syncedId && incoming.id !== snap.doc.id
+        if (changed && localEdit)
+          return {
+            remote: info,
+            current: clone(db.document),
+            pairingVersion: db.pairingVersion,
+            link: clone(db.link),
+          }
+        if (changed && !this.canReceive()) return 'deferred'
+        if (localEdit && !same) {
+          // Only passive time advanced remotely while this device was editing.
+          mergeTiming(db.document, incoming)
+        } else {
+          if (changed) checkpoint(db, incoming)
+          const next = clone(incoming)
+          db.link.dirty = db.link.dirty && mergeTiming(next, db.document)
+          db.document = next
+        }
+        db.link.syncedId = incoming.id
       }
       db.link.revision = info.revision
       db.link.lastSync = info.updated || stamp()
-      return info.document && !same ? 'changed' : 'saved'
+      return changed ? 'changed' : 'saved'
     }, true)
-    if (change === 'conflict') {
-      this.problem = { remote: info, current: await this.readDocument() }
+    if (change.remote) {
+      this.problem = change
       this.show(
         'conflict',
         'Choose a copy',
@@ -400,24 +554,59 @@ export class Workspace {
       return false
     }
     if (change === 'changed') this.onRemote()
-    if (!this.db.link.dirty) this.synced()
+    if (this.db.link?.dirty && retry) return this.reconcile(false)
+    if (this.paired && !this.db.link.dirty) this.synced()
     return true
   }
+  matchesConflict(db, problem) {
+    return (
+      sameSession(db, problem) &&
+      db.link?.dirty &&
+      db.link.revision === problem.link.revision &&
+      db.link.revision < problem.remote.revision
+    )
+  }
+  async comparison() {
+    const snapshot = await this.transaction((db) => {
+      if (!this.problem || !this.matchesConflict(db, this.problem)) return null
+      this.problem = { ...this.problem, current: clone(db.document), needsReview: false }
+      return this.problem
+    })
+    if (snapshot) return snapshot
+    if (this.paired) await this.sync()
+    return this.problem
+  }
   async resolve(which) {
-    if (!this.problem || !['local', 'remote'].includes(which))
-      throw new Error('Check both versions before continuing.')
-    const { current, remote } = this.problem
+    if (!this.problem) throw conflict()
+    if (!['local', 'remote'].includes(which)) throw new Error('Check both versions before continuing.')
+    const problem = this.problem
+    const { current, remote } = problem
     if (!remote.document) throw new Error('The other copy is unavailable.')
-    await this.transaction((db) => {
+    const check = (db) => {
       if (
-        db.document.id !== current.id ||
-        db.link?.hash !== this.vault.keys.hash ||
-        db.link.revision >= remote.revision
+        this.problem !== problem ||
+        problem.needsReview ||
+        !this.paired ||
+        !this.matchesConflict(db, problem) ||
+        db.document.id !== current.id
       )
         throw conflict()
+    }
+    await this.transaction(check)
+    const latest = await this.vault.read(remote.revision)
+    if (latest.revision !== remote.revision) {
+      if (latest.revision > remote.revision && latest.document && this.problem === problem) {
+        validateDocument(this.catalog, latest.document)
+        this.problem = { ...problem, remote: latest, needsReview: true }
+      }
+      throw conflict()
+    }
+    await this.transaction((db) => {
+      check(db)
       db.previous = clone(which === 'local' ? remote.document : db.document)
       if (which === 'remote') db.document = clone(remote.document)
       db.link.revision = remote.revision
+      db.link.syncedId = remote.document.id
       db.link.lastSync = remote.updated
       db.link.dirty = which === 'local'
     }, true)

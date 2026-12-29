@@ -76,10 +76,27 @@ export function card(unit, due, reason) {
   return { unit, due, reason, level: 0, attempts: 0 }
 }
 
-export function addNote(record, body, stamp) {
+function fields(body) {
   const { course, kind } = body
   ensure(['es', 'fire'].includes(course) && NOTE_KINDS.includes(kind), 'Choose a course and note type.')
-  record.notes.push({ n: record.notes.length + 1, stamp, course, kind, text: text(body.text, true, 1500) })
+  return { course, kind, text: text(body.text, true, 1500) }
+}
+
+export function addNote(record, body, stamp) {
+  record.notes.push({ n: record.notes.length + 1, stamp, ...fields(body) })
+}
+
+// Backups use contiguous note numbers. Bind every edit to the complete original
+// as numbers can change when a different device deletes a note further up.
+export function reviseNote(record, body, remove) {
+  const original = body.original
+  const note = record.notes[original?.n - 1]
+  ensure(note && ['n','stamp','course','kind','text'].every(k => note[k] === original[k]),
+    'This note changed on another screen. Copy your edits and reopen the notebook.')
+  if (remove) {
+    record.notes.splice(note.n - 1, 1)
+    record.notes.forEach((entry, i) => { entry.n = i + 1 })
+  } else Object.assign(note, fields(body))
 }
 
 export function newRun(catalog, unit, course, mode, stage, stamp) {

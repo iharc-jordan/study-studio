@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { Workspace, createDocument, summary, pristine } from '../web/store.mjs'
 import { newCode, normalizeCode, displayCode, keysFor, seal, unseal } from '../web/vault.mjs'
 import { conflict } from '../web/platform.mjs'
+import { request } from '../web/core/engine.mjs'
 const catalog = JSON.parse(fs.readFileSync(new URL('../web/data/catalog.json', import.meta.url)))
 const note = (text) => ({ kind: 'Learning note', course: 'es', text })
 function memory() {
@@ -59,6 +60,307 @@ function setup() {
     get: () => workspace,
   }
 }
+
+// Hold the next operation precisely between two commits. No timers, actual
+// accounts or network requests are needed to reproduce a slow device.
+function hold(object, method) {
+  const call = object[method].bind(object)
+  let enter, release
+  const started = new Promise((resolve) => {
+    enter = resolve
+  })
+  const ready = new Promise((resolve) => {
+    release = resolve
+  })
+  object[method] = async (...args) => {
+    object[method] = call
+    enter()
+    await ready
+    return call(...args)
+  }
+  return { started, release }
+}
+const stale = { code: 'storage_conflict' }
+
+async function sharedLesson() {
+  const s = setup()
+  const a = await s.open()
+  const storage = memory()
+  const b = await s.open(storage)
+  const doc = createDocument(catalog)
+  const yesterday = new Date(Date.now() - 86400000)
+  const run = request(catalog, doc.record, 'begin', { unit: 'ES01' }, yesterday)
+  const ref = { id: run.id, rev: run.rev, draftVersion: 0 }
+  request(catalog, doc.record, 'submit', { ...ref, text: 'Initial prediction' }, yesterday)
+  ref.rev++
+  await a.restore(await a.preview(JSON.stringify(doc)))
+  await s.pair(a)
+  await a.sync()
+  await s.pair(b)
+  return { s, a, b, storage, ref }
+}
+
+async function conflictingDrafts() {
+  const s = setup()
+  const a = await s.open()
+  const storage = memory()
+  const b = await s.open(storage)
+  const run = await a.api('begin', { unit: 'ES01' })
+  await s.pair(a)
+  await a.sync()
+  await s.pair(b)
+  const write = (client, text, draftVersion = 0) =>
+    client.api('draft', { id: run.id, rev: run.rev, draftVersion, text })
+  await write(a, 'sent first')
+  await write(b, 'still typing')
+  await a.sync()
+  assert.equal(await b.sync(), false)
+  assert.equal(b.status.kind, 'conflict')
+  return { s, a, b, storage, write }
+}
+
+test('an edit during conflict requires a fresh comparison and can still be chosen or exported', async () => {
+  const { s, b, write } = await conflictingDrafts()
+  const old = await b.comparison()
+  await write(b, 'complete sentence', 1)
+  assert.equal(old.current.record.runs[0].draft, 'still typing')
+  assert.equal(JSON.parse(await b.backup()).record.runs[0].draft, 'complete sentence')
+  await assert.rejects(b.resolve('local'), stale)
+  await assert.rejects(b.resolve('remote'), stale)
+  assert.equal((await b.comparison()).current.record.runs[0].draft, 'complete sentence')
+  assert.equal(await b.resolve('local'), true)
+  assert.equal(s.get().document.record.runs[0].draft, 'complete sentence')
+  assert.equal(JSON.parse(await b.backup(true)).record.runs[0].draft, 'sent first')
+})
+
+test('a second tab can update the draft during the final comparison check', async () => {
+  const { s, b, storage, write } = await conflictingDrafts()
+  const other = await s.open(storage)
+  await b.comparison()
+  const wait = hold(b.vault, 'read')
+  const choice = b.resolve('remote')
+  await wait.started
+  await write(other, 'typed in another tab', 1)
+  wait.release()
+  await assert.rejects(choice, stale)
+  assert.equal((await b.comparison()).current.record.runs[0].draft, 'typed in another tab')
+  await b.resolve('remote')
+  assert.equal(JSON.parse(await b.backup(true)).record.runs[0].draft, 'typed in another tab')
+})
+
+test('an incoming revision changed after comparison is never silently accepted', async () => {
+  const { a, b, write } = await conflictingDrafts()
+  await b.comparison()
+  await write(a, 'second remote version', 1)
+  await a.sync()
+  await assert.rejects(b.resolve('remote'), stale)
+  await assert.rejects(b.resolve('remote'), stale)
+  assert.equal((await b.comparison()).remote.document.record.runs[0].draft, 'second remote version')
+  await b.resolve('remote')
+  assert.equal((await b.readDocument()).record.runs[0].draft, 'second remote version')
+  assert.equal(JSON.parse(await b.backup(true)).record.runs[0].draft, 'still typing')
+})
+
+test('another tab can clear a conflict or disconnect without leaving an unusable comparison', async () => {
+  for (const disconnect of [true, false]) {
+    const { s, b, storage } = await conflictingDrafts()
+    const other = await s.open(storage)
+    if (disconnect) await other.disconnect()
+    else {
+      await other.sync()
+      await other.comparison()
+      await other.resolve('local')
+    }
+    assert.equal(await b.comparison(), null)
+    assert.equal(b.problem, null)
+    assert.equal(b.paired, !disconnect)
+    assert.equal(b.status.kind, disconnect ? 'local' : 'ok')
+  }
+})
+
+test('a late preview during desktop bootstrap cannot replace a new local edit', async () => {
+  const s = setup()
+  const storage = memory()
+  const a = await s.open(storage)
+  const b = await s.open(storage)
+  const makeVault = a.makeVault
+  let ready
+  const made = new Promise((resolve) => {
+    ready = resolve
+  })
+  a.makeVault = (keys) => {
+    const vault = makeVault(keys)
+    ready(hold(vault, 'read'))
+    return vault
+  }
+  const pending = a.previewPair(s.code)
+  const wait = await made
+  await wait.started
+  await b.api('note', note('local while waiting'))
+  wait.release()
+  await assert.rejects(pending, stale)
+  assert.equal(a.canBootstrap, false)
+  assert.equal((await a.readDocument()).record.notes[0].text, 'local while waiting')
+  assert.equal(await storage.getPairing(), null)
+})
+
+test('two simultaneous pairs and a stale disconnect cannot erase the winning code', async () => {
+  const s = setup()
+  const storage = memory()
+  const a = await s.open(storage)
+  const b = await s.open(storage)
+  const codes = [s.code, newCode()]
+  const previews = await Promise.all([a.previewPair(codes[0]), b.previewPair(codes[1])])
+  const results = await Promise.allSettled([a.connect(previews[0]), b.connect(previews[1])])
+  const winner = results.findIndex((r) => r.status === 'fulfilled')
+  assert.notEqual(winner, -1)
+  assert.equal(results[1 - winner].reason.code, stale.code)
+  assert.equal(await storage.getPairing(), codes[winner])
+  const other = await s.open(storage)
+  await other.disconnect()
+  await other.connect(await other.previewPair(codes[winner]))
+  await assert.rejects([a, b][winner].disconnect(), stale)
+  assert.equal(await storage.getPairing(), codes[winner])
+  assert.equal(await other.code(), codes[winner])
+})
+
+test('pairing works without Web Locks and bypasses a throwing lock API on the native scheme', async (t) => {
+  const previous = ['navigator', 'location'].map((key) => [
+    key,
+    Object.getOwnPropertyDescriptor(globalThis, key),
+  ])
+  t.after(() => {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+    }
+  })
+  const s = setup()
+  const client = await s.open()
+  const fake = {}
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: fake })
+  await s.pair(client)
+  let attempts = 0
+  fake.locks = {
+    request: async () => {
+      attempts++
+      throw Error('origin cannot use locks')
+    },
+  }
+  await client.disconnect()
+  assert.equal(attempts, 1)
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { protocol: 'studio:' } })
+  await s.pair(client)
+  assert.equal(attempts, 1)
+  assert.equal(await client.code(), s.code)
+})
+
+test('failed pairing commit restores the original code and never runs a lock callback twice', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor)
+    else delete globalThis.navigator
+  })
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { locks: { request: async (_, callback) => callback() } },
+  })
+  const s = setup()
+  const storage = memory()
+  const client = await s.open(storage)
+  await s.pair(client)
+  let writes = 0
+  storage.write = async () => {
+    writes++
+    throw Error('storage unavailable')
+  }
+  await assert.rejects(client.disconnect(), /storage unavailable/)
+  assert.equal(writes, 1)
+  assert.equal(await client.code(), s.code)
+  assert.equal(client.paired, true)
+})
+
+test('recovering a missing pairing key preserves unsent offline work', async () => {
+  const { s, storage, b } = await sharedLesson()
+  await b.api('note', note('local before reconnect'))
+  await storage.setPairing(null)
+  const reopened = await s.open(storage)
+  assert.equal(reopened.paired, false)
+  await s.pair(reopened)
+  assert.equal(reopened.db.link.dirty, true)
+  await reopened.sync()
+  assert.equal(s.get().document.record.notes[0].text, 'local before reconnect')
+})
+
+test('a delayed receive cannot relink a disconnected workspace', async () => {
+  const { s, a, b, storage } = await sharedLesson()
+  const other = await s.open(storage)
+  await a.api('note', note('remote'))
+  await a.sync()
+  const wait = hold(b.vault, 'read')
+  const pending = b.sync()
+  await wait.started
+  await other.disconnect()
+  wait.release()
+  assert.equal(await pending, false)
+  assert.equal(b.paired, false)
+  assert.equal(b.status.kind, 'local')
+  assert.equal((await b.readDocument()).record.notes.length, 0)
+  assert.equal(await storage.getPairing(), null)
+})
+
+test('pause after an offline lesson survives reopen and reaches the other device', async () => {
+  const { s, a, b, storage, ref } = await sharedLesson()
+  s.setOffline(true)
+  await b.api('touch', ref)
+  await b.api('pause', ref)
+  const before = (await b.readDocument()).record
+  assert.equal(before.runs[0].studyDays.length, 2)
+  assert.ok(before.runs[0].seconds >= 35)
+  assert.equal(b.db.link.dirty, true)
+  assert.equal(await b.sync(), false)
+  const reopened = await s.open(storage)
+  s.setOffline(false)
+  await reopened.sync()
+  await a.sync()
+  assert.deepEqual((await a.readDocument()).record, before)
+  assert.equal(reopened.db.link.dirty, false)
+})
+
+test('a passive pause and a real edit merge in either upload order without a conflict', async () => {
+  for (const editFirst of [true, false]) {
+    const { a, b, ref } = await sharedLesson()
+    await a.api('note', note('important'))
+    await b.api('pause', ref)
+    const paused = (await b.readDocument()).record
+    const [first, second] = editFirst ? [a, b] : [b, a]
+    await first.sync()
+    assert.equal(await second.sync(), true)
+    await first.sync()
+    for (const client of [first, second]) {
+      const current = (await client.readDocument()).record
+      assert.equal(current.notes[0].text, 'important')
+      assert.deepEqual(current.activity, paused.activity)
+      assert.deepEqual(current.runs, paused.runs)
+      assert.equal(client.problem, null)
+      assert.equal(client.db.link.dirty, false)
+    }
+  }
+})
+
+test('pause during a note upload is included even if the content ID has not changed', async () => {
+  const { a, b, ref } = await sharedLesson()
+  await b.api('note', note('pending'))
+  const wait = hold(b.vault, 'write')
+  const pending = b.sync()
+  await wait.started
+  await b.api('pause', ref)
+  wait.release()
+  assert.equal(await pending, true)
+  await a.sync()
+  assert.deepEqual((await a.readDocument()).record, (await b.readDocument()).record)
+  assert.equal(b.db.link.dirty, false)
+})
 test('26-character codes are normalized and protect Unicode study data and revisions', async () => {
   const a = newCode(),
     b = newCode()

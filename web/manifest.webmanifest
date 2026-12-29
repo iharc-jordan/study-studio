@@ -9,6 +9,11 @@
   "background_color": "#f8f7f2",
   "theme_color": "#124e45",
   "lang": "en",
+  "shortcuts": [
+    {"name":"Review","url":"./#review"},
+    {"name":"Spanish conversation","url":"./#practice"},
+    {"name":"Notebook","url":"./#progress/notebook"}
+  ],
   "categories": [
     "education",
     "productivity"

@@ -1,3 +1,5 @@
+import { filterJournal } from './journal.mjs'
+import { NOTE_KINDS } from './core/common.mjs'
 import {
   $,
   $$,
@@ -30,6 +32,7 @@ import { screens } from './screens.mjs'
 import { controls } from './settings.mjs'
 import { createPractice } from './practice.mjs'
 import { updateLab } from './labs.mjs'
+import { ensureOffline } from './offline.mjs'
 
 let data,
   run,
@@ -53,7 +56,7 @@ let store,
   closed = false
 const due = () => data.cards.filter((c) => c.ready)
 const sections =
-  /^(?:today|courses|es|fire|review|progress|library|map|practice(?:\/[0-9])?|lesson\/[a-f0-9]{20})$/
+  /^(?:today|courses|es|fire|review|progress(?:\/(?:notebook|history))?|library|map|practice(?:\/[0-9])?|lesson\/[a-f0-9]{20})$/
 const urlPage = () => (sections.test(location.hash.slice(1)) ? location.hash.slice(1) : 'today')
 function rememberPage(page, replace = false) {
   if (location.hash === '#' + page) return
@@ -80,18 +83,62 @@ function builder() {
  ${part.length ? bare('clear', 'RotateCcw', 'Reset sentence') : ''}</div>
  ${part.length === parts.length ? `<p>${part.every((val, i) => parts[val] === parts[i]) ? 'That matches the example. Try saying it without looking.' : 'That differs from the example. Compare the order, or ask about your variation.'}</p>` : ''}`
 }
-function noteModal(v) {
-  let choice = v || run?.course || viewName
+
+let editing
+function noteModal(v, original = null) {
+  editing = original
+  const choice = original?.course || v || run?.course || viewName
+  const kind = original?.kind || (v === 'es' ? 'Field report' : 'Learning note')
   modal(
-    'Add a note',
+    original ? 'Edit note' : 'Add a note',
     `<p>Capture a real exchange, a question or a problem. Notes never change a score.</p>
- <label>Course<select id="ncourse">${list(courses, (k) => `<option value="${k}" ${choice === k ? 'selected' : ''}>${labels[k]}</option>`)}</select></label>
- <label>Type<select id="nkind">${list(['Learning note', 'Field report', 'Technical issue', 'Question'], (k) => `<option ${v === 'es' && k === 'Field report' ? 'selected' : ''}>${k}</option>`)}</select></label>
- <textarea aria-label="Note" id="ntext" rows="4" maxlength="1500" placeholder="Leave out names and sensitive details."></textarea>
- ${button('savenote', 'Save note', 'Check', 'primary')}`,
+  <label>Course<select id="ncourse">${list(courses, (k) => `<option value="${k}" ${choice === k ? 'selected' : ''}>${labels[k]}</option>`)}</select></label>
+  <label>Type<select id="nkind">${list(NOTE_KINDS, (k) => `<option ${kind === k ? 'selected' : ''}>${k}</option>`)}</select></label>
+  <textarea aria-label="Note" id="ntext" rows="4" maxlength="1500" placeholder="Leave out names and sensitive details.">${html(original?.text)}</textarea>
+  ${button('savenote', original ? 'Save changes' : 'Save note', 'Check', 'primary')}`,
   )
 }
-
+function findNote(id) {
+  const note = data.notes.find((n) => n.n === Number(id))
+  if (!note) throw new Error('Reopen the notebook to see the latest notes.')
+  return note
+}
+async function finishNote(announcement) {
+  $('#dialog').close()
+  editing = null
+  if (viewName.startsWith('progress')) {
+    if (viewName === 'progress/notebook') {
+      data = await api('state')
+      filterJournal(data, viewName)
+      if ($('#log-search').value || $('#log-course').value || $('#log-kind').value)
+        announcement += ' Current filters still apply.'
+    } else await route('progress/notebook')
+  }
+  toast(announcement)
+}
+function spanishKeys() {
+  if (!$('#answer') || run?.course !== 'es') return
+  $('#draftstatus').insertAdjacentHTML(
+    'afterend',
+    `<div class="accent-keys" role="group" aria-label="Spanish punctuation and accents">${list([...'¿¡áéíóúüñ'], (c) => button('accent', c, '', 'accent', c))}</div>`,
+  )
+}
+function insertAccent(value) {
+  const box = $('#answer')
+  if (
+    !box ||
+    box.disabled ||
+    !value ||
+    box.value.length - (box.selectionEnd - box.selectionStart) >= box.maxLength
+  )
+    return
+  box.focus({ preventScroll: true })
+  box.setRangeText(value, box.selectionStart, box.selectionEnd, 'end')
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+}
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.accent-keys button')) e.preventDefault()
+})
 async function api(path, body = {}, keepalive = false) {
   if (path === 'chat' || path === 'voice') {
     const context = await store.api('context', body)
@@ -134,7 +181,11 @@ function draw() {
   if ($('#builder')) builder()
   updateLab(run)
   if ($('#thread')) $('#thread').scrollTop = $('#thread').scrollHeight
-  if (run) restoreDraft()
+  if (run) {
+    restoreDraft()
+    spanishKeys()
+  }
+  if (s.section === 'progress') filterJournal(data, viewName)
 }
 function pageTop() {
   window.scrollTo(0, 0)
@@ -150,6 +201,7 @@ async function listen() {
   stop()
   const old = btn.innerHTML
   btn.disabled = true
+  btn.dataset.playing = 'true'
   btn.innerHTML = icon('AudioLines') + ' Playing…'
   let commit
   function markPlayed() {
@@ -167,6 +219,7 @@ async function listen() {
     .finally(async () => {
       await commit
       if (btn.isConnected) {
+        delete btn.dataset.playing
         btn.innerHTML = old
         btn.disabled = run.stage === 'check' && run.record.plays >= 2
       }
@@ -712,14 +765,38 @@ async function act(action, v, b) {
     case 'close':
       stop()
       return $('#dialog').close()
+    case 'accent':
+      return insertAccent(v)
+    case 'moreJournal':
+      return filterJournal(data, viewName, true)
     case 'note':
       return noteModal(v)
+    case 'editNote':
+      return noteModal('', findNote(v))
+    case 'removeNote': {
+      editing = findNote(v)
+      return modal(
+        'Delete this note?',
+        `<p>This removes the note from this workspace${store.paired ? ' and its connected devices' : ''}. Lesson scores won’t change.</p>
+       <div class="quote">${html(editing.text)}</div>
+       <div class="wrap">${button('deleteNote', 'Delete note', 'Trash2', 'danger')}${button('close', 'Keep note', '', 'secondary')}</div>`,
+      )
+    }
+    case 'deleteNote': {
+      await api('delete_note', { original: editing })
+      return finishNote('Note deleted.')
+    }
     case 'savenote': {
-      await api('note', { course: $('#ncourse').value, kind: $('#nkind').value, text: $('#ntext').value })
-      $('#dialog').close()
-      toast('Note saved.')
-      if (viewName === 'progress') await loadPage('progress')
-      return
+      const course = $('#ncourse').value,
+        kind = $('#nkind').value,
+        text = $('#ntext').value
+      if (!text.trim()) throw new Error('Write a note before saving.')
+      await api(editing ? 'edit_note' : 'note', { course, kind, text, original: editing })
+      return finishNote(
+        course === 'fire' && kind !== 'Technical issue' && data.academy.pending
+          ? 'Saved. Fire notes appear after the baseline.'
+          : 'Note saved.',
+      )
     }
     case 'filter':
       reviewCourse = v
@@ -820,6 +897,8 @@ document.addEventListener('keydown', (e) => {
   }
 })
 document.addEventListener('input', (e) => {
+  editEpoch++
+  if (e.target.matches('#log-search,#log-course,#log-kind')) return filterJournal(data, viewName)
   if (e.target.id === 'booksearch') {
     bookFilter = e.target.value
     $('#sourcecards').innerHTML = currentScreen().filterSources()
@@ -908,6 +987,7 @@ function safeToLoad() {
     !pendingDraft &&
     !pendingCopy() &&
     !$('#chat')?.value &&
+    !$('[data-playing=true]') &&
     !refreshingStep &&
     !$('#dialog[open]:not(:has(#syncmessage))') &&
     (!busy || !!$('#syncmessage'))
@@ -924,11 +1004,77 @@ async function refresh(reset) {
   }
   rememberPage(page, true)
 }
-function afterRemote() {
+// A native/IndexedDB write can complete after the user has started typing.
+// Only replace a screen from a background refresh if it stayed untouched for
+// the entire read. The editor's revision checks handle overlapping answers.
+let refreshTimer,
+  editEpoch = 0
+function afterRemote(delay = 0) {
   if (!data || closed) return
-  refresh(false)
-    .then(() => toast('Updated from your other device.'))
-    .catch(reportProblem)
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => refreshVisible().catch(reportProblem), delay)
+}
+async function refreshVisible() {
+  if (!data || closed || document.hidden) return
+  if (!safeToLoad()) return afterRemote(800)
+  if (viewName.startsWith('practice/')) return
+  const start = editEpoch,
+    target = run,
+    ticket = pageVersion
+  const next = await api('state')
+  const version = store.version
+  let current = target
+  if (target) {
+    try {
+      current = await api('view', { id: target.id })
+    } catch (e) {
+      if (!store.db.document.record.runs.some((r) => r.id === target.id)) current = null
+      else throw e
+    }
+  }
+  if (!data || closed || pageVersion !== ticket || target !== run) return
+  if (!safeToLoad() || start !== editEpoch || version !== store.version) return afterRemote(800)
+  if (
+    target &&
+    current &&
+    current.rev === target.rev &&
+    current.draftVersion === target.draftVersion &&
+    current.draft === target.draft &&
+    JSON.stringify(current.form) === JSON.stringify(target.form) &&
+    current.finished === target.finished &&
+    current.record?.plays === target.record?.plays &&
+    JSON.stringify(current.messages) === JSON.stringify(target.messages)
+  ) {
+    data = next
+    return
+  }
+  if (!target && JSON.stringify(data) === JSON.stringify(next)) return
+  if (!target && document.activeElement?.matches('input,textarea,select')) return afterRemote(1000)
+  const y = window.scrollY
+  const fields = ['log-search', 'log-course', 'log-kind', 'unitsearch', 'mapsearch']
+    .map((id) => [id, document.getElementById(id)?.value])
+    .filter(([, val]) => val)
+  data = next
+  if (target) {
+    stop()
+    part = []
+    run = current
+    if (!current) {
+      viewName = 'today'
+      rememberPage(viewName, true)
+    }
+  }
+  draw()
+  for (const [id, value] of fields) {
+    const field = document.getElementById(id)
+    if (field) {
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }
+  if (!target || current?.rev === target.rev) window.scrollTo(0, y)
+  else pageTop()
+  toast('Updated from the latest saved copy.')
 }
 async function prepare() {
   if (chatBusy) throw Error('Wait for the tutor’s reply before switching workspaces.')
@@ -961,7 +1107,7 @@ async function bootstrap() {
     const candidate = await store.previewPair(pairing)
     if (!store.canBootstrap || (data && !safeToLoad())) return
     await store.connect(candidate)
-    if (data) await refresh(true)
+    if (data) afterRemote()
     bootstrapRetry = false
   } catch (e) {
     bootstrapRetry = true
@@ -974,27 +1120,7 @@ function resume() {
   if (!data || closed || document.hidden) return
   if (bootstrapRetry && store.canBootstrap && safeToLoad()) bootstrap().catch(reportProblem)
   if (store.paired) store.sync()
-  if (
-    !run &&
-    !viewName.startsWith('practice/') &&
-    safeToLoad() &&
-    !document.activeElement?.matches('input,textarea,select')
-  ) {
-    api('state')
-      .then((next) => {
-        if (
-          !run &&
-          data &&
-          safeToLoad() &&
-          !viewName.startsWith('practice/') &&
-          JSON.stringify(next) !== JSON.stringify(data)
-        ) {
-          data = next
-          draw()
-        }
-      })
-      .catch(reportProblem)
-  }
+  if (safeToLoad()) afterRemote()
 }
 window.addEventListener('pagehide', suspend)
 window.addEventListener('pageshow', (e) => {
@@ -1046,11 +1172,7 @@ async function boot() {
     setInterval(() => {
       if (!closed && !document.hidden) local('status').catch((e) => toast(e.message))
     }, 300000)
-  if (!desktop && !native && 'serviceWorker' in navigator) {
-    navigator.serviceWorker
-      .register('./sw.js', { scope: './', updateViaCache: 'none' })
-      .catch(() => toast('Offline installation did not finish. Reload while connected to try again.'))
-  }
+  ensureOffline()
 }
 boot().catch((e) => {
   $('#app').innerHTML =

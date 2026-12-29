@@ -1266,3 +1266,145 @@ dialog .actions {
     border: 1px solid ButtonText;
   }
 }
+
+.journal-tabs {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 22px;
+}
+.record-tab {
+  color: var(--muted);
+  font-weight: 600;
+  min-height: 46px;
+  font-size: 15px;
+  border-bottom: 3px solid transparent;
+  padding-inline: 4px;
+}
+.record-tab[aria-current] {
+  color: var(--green);
+  border-color: var(--green);
+}
+.journal-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 11px;
+  align-items: center;
+}
+.journal-filter select {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  min-height: 49px;
+  padding: 8px 12px;
+}
+.journal-filter .search {
+  margin: 0;
+  min-width: 0;
+}
+.journal-filter input {
+  min-width: 0;
+}
+.record-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 22px 0;
+  justify-content: space-between;
+}
+#log-count {
+  font-size: 15px;
+  line-height: 1;
+}
+#log-next {
+  margin: 12px 0;
+}
+.journal .headrow {
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+.journal .note {
+  padding: 12px 20px 18px;
+}
+.journal .note p {
+  margin: 4px 0;
+  font-size: 16px;
+}
+.journal .note-actions {
+  display: flex;
+}
+.docsummary details {
+  margin: 6px 0 0;
+  border: 0;
+}
+.docsummary details p {
+  font-size: 14px;
+}
+.journal .note .eyebrow {
+  letter-spacing: 1px;
+}
+.note-actions button:last-child {
+  color: var(--brown);
+}
+.history-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accent-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 4px 0 8px;
+  padding: 3px 0;
+  max-width: 30rem;
+}
+.accent-keys button {
+  flex: 1;
+  min-width: 26px;
+  min-height: 39px;
+  font-size: 18px;
+  background: var(--tint);
+  color: var(--green);
+  border-radius: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.accent-keys button:hover {
+  background: var(--fern);
+}
+@media (max-width: 765px) {
+  .journal-tabs {
+    justify-content: space-between;
+    gap: 4px;
+    margin: 0 0 16px;
+  }
+  .record-tab {
+    flex: 1;
+    font-size: 14px;
+  }
+  .journal-filter {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .journal-filter .search {
+    grid-column: 1/-1;
+  }
+  .journal-filter select {
+    padding: 8px;
+    min-height: 44px;
+  }
+  .journal .note {
+    padding: 10px 14px 16px;
+  }
+  .note-actions .icon {
+    min-width: 40px;
+  }
+  .accent-keys button {
+    min-width: 22px;
+    min-height: 43px;
+  }
+}

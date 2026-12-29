@@ -93,7 +93,8 @@ export function state(catalog, record, day, pending) {
     cards, lessons, recommended, active, recent, activity: record.activity,
     meter: { messages, voice: 0, used: null, first: null, measured: null },
     sources: Object.values(catalog.sources).filter(s => !pending || !s.id.startsWith('F')),
-    notes: record.notes.filter(n => visible(n) || n.kind === 'Technical issue').slice(-100).reverse(),
+    notes: record.notes.filter(n => visible(n) || n.kind === 'Technical issue').reverse(),
+    heldNotes: record.notes.filter(n => !visible(n) && n.kind !== 'Technical issue').length,
     roadmap: pending ? [] : catalog.roadmap, origins: [], scenes: catalog.scenes, pilot: pilot(record, day, recent)
   }
   annotate(catalog, record, summary, completed)

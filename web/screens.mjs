@@ -1,3 +1,4 @@
+import { journalTabs, journal, fold } from './journal.mjs'
 import {
   $,
   $$,
@@ -276,21 +277,28 @@ export function screens({
     )
   }
   const metaDate = () => date(data.date, { weekday: 'long', month: 'long', day: 'numeric' })
+  function journalHead() {
+    return (
+      title(
+        'Progress',
+        '',
+        'Your study record',
+        viewName === 'progress/notebook' ? '' : button('note', 'Add note', 'Plus', 'secondary'),
+      ) + journalTabs(viewName)
+    )
+  }
   function progress() {
+    if (viewName !== 'progress') return journalHead() + journal(data, viewName)
     const reviews = data.recent.filter((x) => x.mode === 'review'),
       clean = reviews.filter((x) => !x.seen && !x.hint && !x.primed)
     const met = clean.filter((x) => x.rating === 'met')
     const timed = Math.round(data.activity.reduce((sum, x) => sum + x.seconds, 0) / 60)
     const metric = (n, t) => `<div class="metric"><strong>${n}</strong><small>${t}</small></div>`
     return (
-      title(
-        'Progress',
-        'What you have practised and what you could recall later.',
-        'Your study record',
-        button('note', 'Add note', 'Plus', 'secondary'),
-      ) +
+      journalHead() +
       `<div class="paper grid4">${metric(data.recent.filter((x) => x.mode === 'lesson').length, 'Studio lessons finished') + metric(reviews.length, 'Review attempts') + metric(clean.length ? met.length + ' / ' + clean.length : '—', 'Met on fresh reviews') + metric(timed, 'Active minutes · estimate')}</div>
  <p class="caption">Self-reported results. Fresh reviews exclude help, same-day teaching or related baseline feedback and repeated cases. An immediate lesson exit counts as practice. Remaining skills stay untested.</p>
+ <h2 class="group">Your week</h2>${feedback()}
  <div class="two summaries">${list(courses, (k) => {
    const all = data.recent.filter((r) => r.course === k),
      mistake = unresolved(all).find((r) => r.rating !== 'met' || r.hint)
@@ -305,10 +313,7 @@ export function screens({
  <p>${k === 'es' ? 'Speaking and pronunciation need separate practice.' : 'Use these self-ratings for study. They do not establish practical readiness.'}</p>${go(k, 'Explore course')}</section>`
  })}</div>
  ${data.academy.pending ? baselineBanner(data.academy) : baselineResults(data.academy.report)}
- <h2 class="group">Your week</h2>${feedback()}
- <div class="between headrow"><h2>Attempt history</h2>${pill(data.recent.length)}</div><div class="paper">
- ${list(data.recent, (r) => `<button class="row" data-act="resume" data-val="${r.id}"><i class="badge ${r.course}">${icon(symbols[r.course])}</i><span class="rowtitle"><b>${html(r.title)}</b><small>${date(r.finished)} · ${r.mode === 'lesson' ? 'Exit' : 'Review'} · ${r.confidence} confidence${r.hint ? ' · help used' : ''}${r.primed ? ' · same-day practice' : ''}${r.seen ? ' · repeated' : ''}${r.plays ? ' · ' + r.plays + ' plays' : ''}</small></span><span class="duedate">${score[r.rating]}</span>${icon('ChevronRight')}</button>`) || empty('Your first comparison will appear here.')}</div>
- <h2 class="group">Notebook</h2><div class="paper">${list(data.notes, (n) => `<div class="note">${meta(labels[n.course] + ' · ' + html(n.kind) + ' · ' + date(n.stamp))}<p>${txt(n.text)}</p></div>`) || empty('Add a real-world exchange or a question to revisit.')}</div>`
+ <div class="record-links">${go('progress/history', 'Attempt history')}${go('progress/notebook', 'Open notebook')}</div>`
     )
   }
   function listeningProgress(fresh) {
@@ -389,13 +394,13 @@ export function screens({
     return `<article class="source"><div>${meta(html(s.id) + ' · ' + html(s.checked))}<h3>${source(s)}</h3></div><p>${html(s.scope)}</p><small>${html(s.locator)}</small></article>`
   }
   function filterSources() {
-    let text = bookFilter.toLowerCase().trim()
+    let text = fold(bookFilter)
     const src = data.sources.filter(
       (x) =>
         (bookCategory === 'All' ||
           (x.id.startsWith('ES') ? 'Spanish' : x.id.startsWith('F') ? 'Fire' : 'Learning') ===
             bookCategory) &&
-        Object.values(x).join(' ').toLowerCase().includes(text),
+        fold(Object.values(x).join(' ')).includes(text),
     )
     return list(src, sourceCard) || empty('No references match this search.')
   }
@@ -718,6 +723,7 @@ export function screens({
 
   function page() {
     if (run) return lesson(run)
+    if (section === 'progress') return progress()
     if (section === 'practice') return practice.render(viewName)
     const routes = {
       today: home,

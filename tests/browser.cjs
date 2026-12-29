@@ -56,6 +56,10 @@ async function study(context) {
   }
   await action(p, 'begin', 'ES01')
   const answer = p.locator('#answer')
+  await answer.fill('Cmo')
+  await answer.evaluate((el) => el.setSelectionRange(1, 1))
+  await action(p, 'accent', 'ó')
+  assert.equal(await answer.inputValue(), 'Cómo')
   await answer.fill('¿Es para aquí?')
   await draftSaved(p)
   await p.reload()
@@ -94,6 +98,23 @@ async function study(context) {
   await action(dialog, 'savenote')
   await p.getByText(markup, { exact: true }).first().waitFor({ state: 'attached' })
   assert.equal(await p.locator('.note b:has-text("Only text")').count(), 0)
+  await p.fill('#log-search', 'mexico')
+  assert.equal(await p.locator('.note').count(), 1)
+  await p.fill('#log-search', '')
+  await action(p, 'note')
+  await dialog.locator('#ntext').fill('Second note')
+  await action(dialog, 'savenote')
+  await action(p, 'editNote')
+  await dialog.locator('#ntext').fill('Revised note')
+  await action(dialog, 'savenote')
+  await p.locator('.note:has-text("Revised note")').waitFor()
+  await action(p, 'removeNote')
+  await action(dialog, 'deleteNote')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await p.locator('.note').count(), 1)
+  await action(p, 'go', 'progress/history')
+  await p.locator('#log-kind').selectOption('lesson')
+  await p.locator('#log-body button').first().waitFor()
   await action(p, 'go', 'courses')
   await action(p, 'go', 'es')
   await p.locator('#unitsearch').fill('TAQUERIA')
@@ -259,6 +280,48 @@ async function devices() {
   await pair(q)
   await q.locator('.resume button').first().click()
   assert.equal(await q.locator('#answer').inputValue(), 'Across devices')
+  await action(p, 'pause')
+  await action(p, 'note')
+  await p.fill('#ntext', 'Incoming notebook change')
+  await action(p.locator('dialog'), 'savenote')
+  await p.locator('dialog[open]').waitFor({ state: 'hidden' })
+  await p.locator('.toptools .local').filter({ hasText: 'Synced' }).waitFor()
+  // Enter an answer after the other device's note commits but before the
+  // asynchronous write acknowledgment. Neither edit may replace the other.
+  await q.evaluate(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete')
+    const put = IDBObjectStore.prototype.put
+    Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
+      ...descriptor,
+      set(handler) {
+        descriptor.set.call(this, function (e) {
+          if (this.holdForTest) {
+            const answer = document.querySelector('#answer')
+            answer.value = 'Editing during sync'
+            answer.dispatchEvent(new Event('input', { bubbles: true }))
+            window.didEdit = true
+            setTimeout(() => handler.call(this, e), 160)
+          } else handler.call(this, e)
+        })
+      },
+    })
+    IDBObjectStore.prototype.put = function (row, key) {
+      if (key === 'progress' && !window.didEdit && row.value.includes('Incoming notebook change')) {
+        this.transaction.holdForTest = true
+      }
+      return put.call(this, row, key)
+    }
+    window.dispatchEvent(new Event('online'))
+  })
+  await q.waitForFunction(() => window.didEdit)
+  await draftSaved(q)
+  await q.locator('.toptools .local').filter({ hasText: 'Synced' }).waitFor()
+  await q.reload()
+  assert.equal(await q.locator('#answer').inputValue(), 'Editing during sync')
+  await action(q, 'pause')
+  await action(q, 'go', 'progress')
+  await action(q, 'go', 'progress/notebook')
+  await q.locator('.note:has-text("Incoming notebook change")').waitFor()
   await a.close()
   await b.close()
   console.log('Encrypted sync and device pairing passed.')
