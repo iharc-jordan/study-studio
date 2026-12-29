@@ -24,18 +24,17 @@ concurrency:
 jobs:
   simulator:
     name: ${{ matrix.device }} · ${{ matrix.appearance }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - device: iPhone
             appearance: light
-            runner: macos-26
           - device: iPad
             appearance: dark
-            runner: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

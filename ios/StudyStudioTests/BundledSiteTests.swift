@@ -65,7 +65,11 @@ final class BundledSiteTests: XCTestCase {
             if controller.loading != .opening { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTAssertEqual(controller.loading, .ready)
+        // An empty, pre-navigation page has no trusted studio origin. If WebKit
+        // failed to launch, report that error without running a bridge request.
+        guard controller.loading == .ready else {
+            return XCTFail("The bundled page did not load (\(controller.loading))")
+        }
         let script = """
             const send = body => window.webkit.messageHandlers.studio.postMessage(body)
             const record = await send({action: 'read'})
