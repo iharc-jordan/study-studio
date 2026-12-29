@@ -45,7 +45,7 @@ function compareDoc(label, doc) {
       : ''
   return `<div class="docsummary">${meta(html(label))}<strong>${html(m.name || 'Study Studio')}</strong><small>${html(date)}</small>
   ${line('Finished here', m.finished)}${line('Earlier lessons', m.earlier)}
-  ${line('Active · drafts', m.active + ' · ' + m.drafts)}${line('Baseline answers', m.baseline)}
+  ${line('Active · drafts', m.active + ' · ' + m.drafts)}${doc.record.legacyCount ? line('Earlier fire answers', doc.record.legacyCount) : ''}${line('Baseline answers', m.baseline)}
   ${line('Notes · review cards', m.notes + ' · ' + m.cards)}${preview}</div>`
 }
 const twoDocs = (a, b) =>
@@ -152,6 +152,11 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
         ['light', 'Light'],
         ['dark', 'Dark'],
       ])}
+      ${choice('reading', 'Study text size', store.options.reading || 'regular', [
+        ['regular', 'Regular'],
+        ['large', 'Large'],
+        ['largest', 'Extra large'],
+      ])}
       ${choice('speed', 'Spanish voice speed', store.options.speed, [
         [0.8, 'Slower · 0.8×'],
         [1, 'Normal · 1×'],
@@ -164,10 +169,11 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
         const settings = {
           name: $('#profile-name').value,
           theme: $('#theme').value,
+          reading: $('#reading').value,
           speed: Number($('#speed').value),
         }
         await store.preferences(settings)
-        setAppearance(settings.theme)
+        setAppearance(settings.theme, settings.reading)
         close()
         await refresh(false)
         toast('Preferences saved.')

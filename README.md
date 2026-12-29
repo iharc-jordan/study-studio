@@ -14,6 +14,8 @@ Study everyday Mexican Spanish and revisit fire science through short scenarios,
 
 ## A first session
 
+Use **Settings → Name, appearance & audio** to choose a theme, study text size and Spanish voice speed for each device.
+
 1. Choose **Español** for an everyday situation. Predict a response, try speaking it, then use the example to refine your answer. Practice contains ten interactive conversations set in Playa del Carmen.
 2. Choose **Bomberos** for the baseline. Work from memory. Use **I don’t recall** when needed or flag an unclear question. Feedback follows each set. Completing the baseline unlocks a personal plan and the fire lessons.
 3. Choose **Pause & save** to continue later. **Review** offers a different example when a card is due. Give an honest confidence estimate and compare your wording with the criteria. Waiting longer does not count as a failed attempt.

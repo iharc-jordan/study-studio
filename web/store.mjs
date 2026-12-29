@@ -9,7 +9,8 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const noChanges = new Set(['state', 'view', 'audio', 'context'])
 const timingOnly = new Set(['touch', 'pause'])
-const initialSettings = { theme: 'system', speed: 1, connectedOnce: false }
+const initialSettings = { theme: 'system', speed: 1, reading: 'regular', connectedOnce: false }
+const sizes = ['regular', 'large', 'largest']
 // The progress row and the pairing code have separate stores. Only the short
 // local commit needs exclusion across windows. Never hold the lock over a fetch.
 let pairSerial = Promise.resolve()
@@ -135,7 +136,8 @@ function checkDB(catalog, db) {
   if (
     !db.settings ||
     !['dark', 'light', 'system'].includes(db.settings.theme) ||
-    ![0.8, 1, 1.15].includes(db.settings.speed)
+    ![0.8, 1, 1.15].includes(db.settings.speed) ||
+    !sizes.includes(db.settings.reading ?? 'regular')
   )
     throw new Error('Check this device’s saved settings.')
   if (
@@ -309,17 +311,18 @@ export class Workspace {
     if (path === 'pause' && this.db.link?.dirty) this.queue(10)
     return result
   }
-  async preferences({ name, theme, speed }) {
+  async preferences({ name, theme, speed, reading = this.options.reading ?? 'regular' }) {
     if (
       !['system', 'dark', 'light'].includes(theme) ||
       ![0.8, 1, 1.15].includes(speed) ||
+      !sizes.includes(reading) ||
       typeof name !== 'string' ||
       name.trim().length > 32
     )
       throw new Error('Check the name and app preferences.')
     let edited = false
     await this.transaction((db) => {
-      db.settings = { ...db.settings, theme, speed }
+      db.settings = { ...db.settings, theme, speed, reading }
       if (name.trim() !== db.document.name) {
         db.document.name = name.trim()
         this.markChanged(db)

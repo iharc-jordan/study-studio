@@ -628,8 +628,11 @@ details.mapitem {
 .source .eyebrow {
   font-size: 10px;
 }
+.source h2,
 .source h3 {
   margin: 8px 0;
+  font: 620 17px/1.4 var(--body);
+  letter-spacing: normal;
 }
 .search {
   display: flex;

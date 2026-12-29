@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const catalog = JSON.parse(fs.readFileSync(new URL('../web/data/catalog.json', import.meta.url)))
-function model() {
-  const rec = createRecord(catalog)
+function model(seed) {
+  const rec = createRecord(catalog, seed)
   const call = (path, body) => request(catalog, rec, path, body)
   const render = (viewName, run) => {
     const data = call('state')
@@ -45,6 +45,17 @@ test('lesson and baseline screens protect answers, transcript and sources', () =
   assert.match(probe, /from memory/)
   const key = catalog.bank.items[0].forms.C.key
   assert.ok(!probe.includes(key))
+})
+test('previous fire answers are distinct from the remaining assessment', () => {
+  const { render, call } = model({ legacyCount: 4 })
+  const expected = call('state').academy
+  assert.ok(render('today').includes('4 earlier answers saved'))
+  assert.ok(render('today').includes('Start ' + expected.next))
+  assert.ok(render('today').includes(expected.total + ' remaining'))
+  call('begin', { unit: 'academy' })
+  assert.match(render('today'), /Resume/)
+  assert.ok(render('fire').includes('Earlier answers'))
+  assert.match(render('library'), /<article class="source">.*<h2>/)
 })
 test('all steps of a Spanish lesson render including the language builder and rating', () => {
   const { render, call } = model()

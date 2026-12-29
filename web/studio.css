@@ -1408,3 +1408,43 @@ dialog .actions {
     min-height: 43px;
   }
 }
+
+/* Scale the study material independently of the navigation and toolbars. */
+html[data-reading='large'] {
+  --reading: 19px;
+}
+html[data-reading='largest'] {
+  --reading: 22px;
+}
+html:is([data-reading='large'], [data-reading='largest'])
+  :is(
+    .lesson p,
+    .lesson .prose,
+    .lesson .example p,
+    .lesson .quote,
+    .lesson .notice,
+    .lesson legend,
+    .lesson label,
+    .lesson li,
+    .lesson td,
+    .lesson th,
+    textarea,
+    .message > div,
+    .note p,
+    .history-note,
+    .source p,
+    .practice-root p,
+    .practice-root .practice-option
+  ) {
+  font-size: var(--reading);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+html:is([data-reading='large'], [data-reading='largest']) .lesson h2 {
+  font-size: max(1.55rem, calc(var(--reading) + 6px));
+  line-height: 1.3;
+}
+html:is([data-reading='large'], [data-reading='largest']) .practice-prompt .practice-say {
+  font-size: max(1.65rem, calc(var(--reading) + 8px));
+  line-height: 1.32;
+}

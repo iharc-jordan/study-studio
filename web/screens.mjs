@@ -80,19 +80,26 @@ export function screens({
     const description = baseline
       ? a.stage === 'compare'
         ? 'Compare your saved answer against the sources.'
-        : html(academyBlock(a).title) + '. Start with what you remember.'
+        : a.legacy && !a.id
+          ? html(academyBlock(a).title) +
+            '. ' +
+            a.legacy +
+            (a.legacy === 1 ? ' earlier answer saved.' : ' earlier answers saved.')
+          : html(academyBlock(a).title) + '. Start with what you remember.'
       : n
         ? html(fire && a.plan?.next?.unit === n.id ? a.plan.next.reason : n.goal)
         : 'Keep your recall fresh with a new example.'
     const progress = baseline
       ? a.stage === 'compare'
         ? `${a.compared} / ${a.total} compared`
-        : `${a.submitted} / ${a.total} answered`
+        : a.legacy && !a.id
+          ? `${a.total} remaining`
+          : `${a.submitted} / ${a.total} answered`
       : `${completed(course)} / ${all} complete`
     const main = baseline
       ? button(
           a.id ? 'resume' : 'begin',
-          (a.id ? 'Resume' : 'Start baseline') + icon('ArrowRight', 17),
+          (a.id ? 'Resume' : a.legacy ? 'Start ' + html(a.next) : 'Start baseline') + icon('ArrowRight', 17),
           '',
           'primary',
           a.id || 'academy',
@@ -391,7 +398,8 @@ export function screens({
     )
   }
   function sourceCard(s) {
-    return `<article class="source"><div>${meta(html(s.id) + ' · ' + html(s.checked))}<h3>${source(s)}</h3></div><p>${html(s.scope)}</p><small>${html(s.locator)}</small></article>`
+    const heading = viewName === 'library' ? 'h2' : 'h3'
+    return `<article class="source"><div>${meta(html(s.id) + ' · ' + html(s.checked))}<${heading}>${source(s)}</${heading}></div><p>${html(s.scope)}</p><small>${html(s.locator)}</small></article>`
   }
   function filterSources() {
     let text = fold(bookFilter)

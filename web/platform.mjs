@@ -35,7 +35,8 @@ export async function local(action, args = {}, keepalive = false) {
   return reply
 }
 
-export function setAppearance(value) {
+export function setAppearance(value, reading = 'regular') {
+  document.documentElement.dataset.reading = reading
   const dark = value === 'dark' || (value === 'system' && matchMedia('(prefers-color-scheme:dark)').matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.querySelector('meta[name=theme-color]').content = dark ? '#101b19' : '#f8f7f2'

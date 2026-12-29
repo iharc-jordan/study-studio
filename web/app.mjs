@@ -1131,7 +1131,7 @@ window.addEventListener('studio-resume', resume)
 window.addEventListener('studio-pause', suspend)
 document.addEventListener('visibilitychange', () => (document.hidden ? suspend() : resume()))
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if (store?.options.theme === 'system') setAppearance('system')
+  if (store?.options.theme === 'system') setAppearance('system', store.options.reading)
 })
 async function boot() {
   document.body.classList.toggle('native', native)
@@ -1144,7 +1144,7 @@ async function boot() {
     onRemote: afterRemote,
     canReceive: safeToLoad,
   }).init()
-  setAppearance(store.options.theme)
+  setAppearance(store.options.theme, store.options.reading)
   if (native) tutorReady = (await system('tutorAvailable').catch(() => ({}))).available === true
   practice = createPractice({
     scenes: catalog.scenes,
