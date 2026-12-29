@@ -56,6 +56,8 @@ p12="$IOS_DISTRIBUTION_P12_BASE64"
 mobileprovision="$IOS_PROFILE_BASE64"
 unset IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_PROFILE_BASE64
 unset IOS_TEAM_ID IPA_RECIPIENT_SPKI_BASE64
+export TMPDIR="$work/tmp/"
+mkdir -p "$TMPDIR"
 printf '%s' "$p12" | base64 -D > "$work/distribution.p12"
 printf '%s' "$mobileprovision" | base64 -D > "$work/distribution.mobileprovision"
 unset p12 mobileprovision
@@ -66,13 +68,16 @@ previous=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && previous+=("$line")
 done < <(sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//' "$work/original-keychains")
-[[ -n "${previous[0]:-}" ]]
-restore=1
+if [[ -n "${previous[0]:-}" ]]; then restore=1; fi
 chain_password="$(openssl rand -hex 32)"
 security create-keychain -p "$chain_password" "$keychain"
 security set-keychain-settings -lut 3600 "$keychain"
 security unlock-keychain -p "$chain_password" "$keychain"
-security list-keychains -d user -s "$keychain" "${previous[@]}"
+if [[ "$restore" == 1 ]]; then
+  security list-keychains -d user -s "$keychain" "${previous[@]}"
+else
+  security list-keychains -d user -s "$keychain"
+fi
 
 progress "import the distribution identity"
 security import "$work/distribution.p12" -k "$keychain" -P "$password" -f pkcs12 \

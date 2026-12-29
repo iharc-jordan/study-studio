@@ -74,14 +74,18 @@ for failure in report.get("testFailures", []):
   xcrun simctl delete "$device" || true
 }
 trap get_results EXIT
+# Fail quickly on compiler errors before spending several minutes initializing
+# a new simulator. Both phases use the exact same build products and device.
+build_args=(-project StudyStudio.xcodeproj -scheme StudyStudio
+  -configuration Debug -destination "platform=iOS Simulator,id=$device"
+  -derivedDataPath "$PWD/build/DerivedData" -hideShellScriptEnvironment)
+xcodebuild build-for-testing "${build_args[@]}"
 xcrun simctl bootstatus "$device" -b
 case "${SIMULATOR_APPEARANCE:-light}" in
   light|dark) xcrun simctl ui "$device" appearance "${SIMULATOR_APPEARANCE:-light}" ;;
   *) echo "Choose light or dark for SIMULATOR_APPEARANCE." >&2; exit 1 ;;
 esac
-xcodebuild test -project StudyStudio.xcodeproj -scheme StudyStudio \
-  -configuration Debug -destination "platform=iOS Simulator,id=$device" \
-  -derivedDataPath "$PWD/build/DerivedData" -resultBundlePath "$results" \
-  -parallel-testing-enabled NO -hideShellScriptEnvironment -test-language en -test-region US \
+xcodebuild test-without-building "${build_args[@]}" -resultBundlePath "$results" \
+  -parallel-testing-enabled NO -testLanguage en -testRegion US \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 180
 python3 check_bundle.py --app build/DerivedData/Build/Products/Debug-iphonesimulator/StudyStudio.app

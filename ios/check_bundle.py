@@ -99,7 +99,7 @@ def check_targets(objects):
         require(expected and sorted(files) == expected,
                 f"Check {target} sources. Missing {sorted(set(expected) - set(files))}, "
                 f"extra {sorted(set(files) - set(expected))}.")
-        print(f"{target} includes {len(files)} Swift files.")
+        print(f"{target} Swift file count = {len(files)}")
 
 
 def main():

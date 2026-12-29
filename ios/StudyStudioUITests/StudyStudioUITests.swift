@@ -23,8 +23,8 @@ final class StudyStudioUITests: XCTestCase {
     private func editor(in page: XCUIElement) -> XCUIElement {
         // WebKit versions expose multiline editors as a text view or a text field.
         let fields = NSPredicate(format: "elementType == %d OR elementType == %d",
-                                 XCUIElement.ElementType.textView.rawValue,
-                                 XCUIElement.ElementType.textField.rawValue)
+                                 Int32(XCUIElement.ElementType.textView.rawValue),
+                                 Int32(XCUIElement.ElementType.textField.rawValue))
         return page.descendants(matching: .any).matching(fields).firstMatch
     }
 
