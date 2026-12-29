@@ -33,6 +33,40 @@ final class StudyStudioUITests: XCTestCase {
         return page.descendants(matching: .any).matching(fields).firstMatch
     }
 
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testPairingWithoutCamera() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["STUDIO_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+
+        let page = app.webViews.firstMatch
+        let connect = page.buttons.matching(NSPredicate(
+            format: "label CONTAINS[c] %@", "Connect your workspace")).firstMatch
+        check(connect.waitForExistence(timeout: 40), "First launch did not offer pairing.")
+        connect.tap()
+        let scanner = page.buttons.matching(NSPredicate(
+            format: "label CONTAINS[c] %@", "Scan QR code")).firstMatch
+        check(scanner.waitForExistence(timeout: 10), "The pairing dialog did not open.")
+        capture("Pairing")
+        scanner.tap()
+        let fallback = page.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS[c] %@", "Scanning is unavailable")).firstMatch
+        check(fallback.waitForExistence(timeout: 8), "Missing guidance when the camera is unavailable.")
+        let manual = editor(in: page)
+        check(manual.waitForExistence(timeout: 8), "Manual pairing was unavailable.")
+        manual.tap()
+        // Only an incomplete, synthetic value is typed. No code is submitted.
+        manual.typeText("ABC")
+        check((manual.value as? String)?.uppercased() == "ABC", "Manual pairing input was lost.")
+        let close = page.buttons.matching(NSPredicate(format: "label ==[c] %@", "Close")).firstMatch
+        check(close.waitForExistence(timeout: 8), "No way to leave the pairing dialog.")
+        close.tap()
+        check(connect.waitForExistence(timeout: 10), "Canceling pairing should preserve the local home page.")
+    }
+    #endif
+
     @MainActor
     func testSpanishLessonAndBookmark() {
         continueAfterFailure = false

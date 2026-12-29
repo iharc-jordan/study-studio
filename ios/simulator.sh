@@ -24,9 +24,12 @@ def simctl(*args):
 installed = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
 choices = []
 for runtime, entries in installed.items():
-    if ".iOS-" not in runtime:
+    # Device-specific runtimes can append a model suffix such as iPhone19-4.
+    # Compare the OS versions first, without treating the model as a patch.
+    match = re.search(r"\.iOS-(\d+)(?:-(\d+))?(?:-(\d+))?", runtime)
+    if not match:
         continue
-    version = tuple(int(x) for x in re.findall(r"\d+", runtime))
+    version = tuple(int(x or 0) for x in match.groups())
     for device in entries:
         identifier = device.get("deviceTypeIdentifier", "")
         if (".SimDeviceType." + kind + "-") not in identifier or version < (17,):

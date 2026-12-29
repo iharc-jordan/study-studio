@@ -12,7 +12,7 @@ bash ios/simulator.sh
 SIMULATOR_KIND=iPad SIMULATOR_APPEARANCE=dark bash ios/simulator.sh
 ```
 
-The script creates a temporary simulator and removes it when the run finishes. It checks the bundle and each Xcode target, runs native tests, opens a Spanish lesson, enters a draft and verifies the saved text after relaunch. See `ios/build/` for XCTest results, screenshots and the simulator app. A simulator build runs only in Simulator.
+The script creates a temporary simulator and removes it when the run finishes. It checks the bundle and each Xcode target, runs native tests, checks manual pairing with no camera, opens a Spanish lesson, enters a draft and verifies the saved text after relaunch. See `ios/build/` for XCTest results, screenshots and the simulator app. A simulator build runs only in Simulator.
 
 The [iOS workflow](../.github/workflows/ios.yml) runs both configurations on fresh Macs using the [standard Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md). The iPhone job also compiles a Release build for arm64 devices and checks its bundled files. That build has no signing identity and stays on the runner. For comparison, choose Xcode 26 in a manual simulator run. The workflow keeps simulator screenshots for seven days, including failure screenshots when the simulator is available. Each run starts with empty test storage. The sync tests use an in-memory service. Keep all test fixtures synthetic.
 
