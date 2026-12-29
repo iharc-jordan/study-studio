@@ -57,7 +57,7 @@ function dispatch(catalog, record, path, body, stamp) {
       run.draft = draft
       run.draftVersion++
       clock(record, run, stamp)
-      return { draftVersion: run.draftVersion }
+      return { draftVersion: run.draftVersion, form: run.form }
     }
     case 'touch':
     case 'pause':

@@ -27,6 +27,7 @@ HOST = "127.0.0.1"
 PORT = 17658
 HEALTH = b"study-studio-desktop-v2"
 IDLE = 4 * 60 * 60
+WAKE_GRACE = 10 * 60
 MAX_BODY = 1024 * 1024
 STATIC_TYPES = {
     ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -121,6 +122,7 @@ class Desktop:
         self.bridge = Bridge(tutor) if tutor is not None else None
         self.exit = asyncio.Event()
         self.last = time.monotonic()
+        self.last_tick = self.last
 
     async def handle(self, path, body):
         if path == "/status":
@@ -208,9 +210,18 @@ class Desktop:
         await server.start_serving()
         return server
 
+    def idle(self, now):
+        # Windows can suspend both Chrome and this process overnight. Give
+        # the tab two heartbeat intervals to reconnect before retiring the
+        # listener, without resetting a full four hours on each wake.
+        if now - self.last_tick >= 120:
+            self.last = max(self.last, now - IDLE + WAKE_GRACE)
+        self.last_tick = now
+        return now - self.last >= IDLE
+
     async def maintain(self):
         while not self.exit.is_set():
-            if time.monotonic() - self.last >= IDLE:
+            if self.idle(time.monotonic()):
                 self.exit.set()
                 break
             if self.bridge:

@@ -29,6 +29,17 @@ final class StudyRecordTests: XCTestCase {
         XCTAssertEqual(checked, saved)
     }
 
+    func testRestoreKeepsRoomForBothLargeCopies() async throws {
+        XCTAssertGreaterThan(StudyRecord.limit, 2 * BackupFile.limit)
+        let record = StudyRecord(file: file)
+        let one = String(repeating: "x", count: 17 * 1024 * 1024)
+        let both = #"{"document":"\#(one)","previous":"\#(one)"}"#
+        let version = try await record.write(version: 0, value: both)
+        let reopened = try await StudyRecord(file: file).read()
+        XCTAssertEqual(reopened.version, version)
+        XCTAssertEqual(reopened.value, both)
+    }
+
     func testConcurrentWritersMakeOneCommit() async throws {
         let record = StudyRecord(file: file)
         let successes = try await withThrowingTaskGroup(of: Int.self) { group in
@@ -65,8 +76,11 @@ final class StudyRecordTests: XCTestCase {
     func testImportLimitUnicodeAndFilename() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let sample = "¿Cuánto cuesta?"
-        try Data(sample.utf8).write(to: file)
+        XCTAssertEqual(BackupFile.limit, 32 * 1024 * 1024)
+        let exported = try BackupFile(value: sample)
+        try exported.bytes.write(to: file)
         XCTAssertEqual(try BackupFile.boundedText(file), sample)
+        XCTAssertEqual(try BackupFile.boundedText(file, limit: exported.bytes.count), sample)
         XCTAssertThrowsError(try BackupFile.boundedText(file, limit: sample.count)) { error in
             XCTAssertEqual(error as? StudyError, .backupTooLarge)
         }

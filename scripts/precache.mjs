@@ -34,7 +34,36 @@ async function collect(directory, prefix = '') {
   return files
 }
 
+// The first open tab isn't yet controlled by the worker. It can also outlive
+// its loopback server on Windows. Keep all three pictures in the document,
+// including the favicon that Chromium can fetch again on every route change.
+const args = process.argv.slice(2)
+if (args.length > 1 || (args.length && args[0] !== '--check')) {
+  console.error('Usage: node scripts/precache.mjs [--check]')
+  process.exit(2)
+}
+// Validate all paths, including the source images, before changing the entry page.
 const files = await collect(root)
+const indexFile = join(root, 'index.html')
+const indexSource = await readFile(indexFile, 'utf8')
+if (indexSource.includes('data-art=')) {
+  let next = indexSource
+  for (const name of ['mark', 'playa', 'fire']) {
+    const bytes = await readFile(join(root, name + '.svg'))
+    const src = 'data:image/svg+xml;base64,' + bytes.toString('base64')
+    const field = new RegExp('(data-art="' + name + '" (?:href|content|src)=")[^"]*"', 'g')
+    if (next.match(field)?.length !== (name === 'mark' ? 2 : 1)) {
+      throw new Error('Check the artwork tags in index.html for ' + name)
+    }
+    next = next.replace(field, '$1' + src + '"')
+  }
+  if (next !== indexSource) {
+    if (args.length) throw new Error('Embedded artwork changed. Run node scripts/precache.mjs.')
+    await writeFile(indexFile, next)
+    files.find(([url]) => url === './')[1] = hash(next)
+  }
+}
+
 files.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
 if (files[0]?.[0] !== './') throw new Error('Missing web/index.html.')
 
@@ -122,11 +151,10 @@ const source = [
   worker
 ].join('\n')
 
-const args = process.argv.slice(2)
 if (!args.length) {
   await writeFile(output, source)
   console.log('Generated web/sw.js with ' + files.length + ' public assets.')
-} else if (args.length === 1 && args[0] === '--check') {
+} else {
   const existing = await readFile(output, 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error
   })
@@ -136,7 +164,4 @@ if (!args.length) {
   } else {
     console.log('Offline manifest matches all ' + files.length + ' assets.')
   }
-} else {
-  console.error('Usage: node scripts/precache.mjs [--check]')
-  process.exitCode = 2
 }

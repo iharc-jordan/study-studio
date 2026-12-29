@@ -39,6 +39,38 @@ function button(p, a, v = '') {
 }
 const action = (p, a, v) => button(p, a, v).click()
 const draftSaved = (p) => p.locator('#draftstatus').filter({ hasText: 'Draft saved' }).waitFor()
+async function checkEditorFocus(answer) {
+  const kept = await answer.evaluate(async (box) => {
+    box.focus()
+    box.setSelectionRange(1, 4)
+    // The unpaired foreground recheck reads state and then the active lesson.
+    // Wait for both transactions and the ensuing paint so a redraw cannot
+    // sneak in after the assertion.
+    const get = IDBObjectStore.prototype.get
+    try {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('The lesson recheck did not finish')), 5000)
+        let reads = 0
+        IDBObjectStore.prototype.get = function (key) {
+          if (key === 'progress' && this.transaction.mode === 'readonly') {
+            this.transaction.addEventListener('complete', () => {
+              if (++reads === 2) {
+                clearTimeout(timeout)
+                requestAnimationFrame(() => resolve())
+              }
+            })
+          }
+          return get.call(this, key)
+        }
+        window.dispatchEvent(new Event('online'))
+      })
+    } finally {
+      IDBObjectStore.prototype.get = get
+    }
+    return document.activeElement === box && box.selectionStart === 1 && box.selectionEnd === 4
+  })
+  assert(kept, 'A local save followed by a background check replaced the focused editor')
+}
 async function fits(p) {
   const width = await p.evaluate(async () => {
     await document.fonts.ready
@@ -62,6 +94,7 @@ async function study(context) {
   assert.equal(await answer.inputValue(), 'Cómo')
   await answer.fill('¿Es para aquí?')
   await draftSaved(p)
+  await checkEditorFocus(answer)
   await p.reload()
   assert.equal(await answer.inputValue(), '¿Es para aquí?')
   await action(p, 'pause')
@@ -130,6 +163,7 @@ async function study(context) {
   await answer.fill('Initial recollection')
   await p.locator('label.radio').first().click()
   await draftSaved(p)
+  await checkEditorFocus(answer)
   await action(p, 'pause')
   await p.locator('article.fire [data-act=resume]').click()
   assert.equal(await answer.inputValue(), 'Initial recollection')
@@ -208,6 +242,19 @@ async function windows(context) {
   await b.waitForSelector('dialog[open]')
   assert.equal(await b.locator('dialog textarea').inputValue(), 'Stale draft')
   assert.equal(await b.locator('#answer').inputValue(), 'First draft')
+  await b.close()
+  await action(a, 'pause')
+  await action(a, 'begin', 'academy')
+  await a.waitForSelector('#memory')
+  const fire = await open(context)
+  await fire.locator('article.fire [data-act=resume]').click()
+  await fire.waitForSelector('#memory')
+  await a.selectOption('#memory', '2018')
+  await draftSaved(a)
+  await fire.selectOption('#exposure', 'reviewed')
+  await fire.locator('dialog[open]').filter({ hasText: 'reviewed something similar' }).waitFor()
+  assert.equal(await fire.inputValue('#memory'), '2018')
+  assert.equal(await fire.inputValue('#exposure'), 'unsure')
   await context.close()
   console.log('A stale window keeps a recoverable draft.')
 }
@@ -222,6 +269,17 @@ async function offline(context) {
   )
   assert(ready, 'Service worker failed to finish its initial install')
   await context.setOffline(true)
+  // A first visit is still uncontrolled. Prove that the original document
+  // redraws its pictures before a second navigation hands it to the worker.
+  await action(p, 'go', 'practice')
+  await p.waitForSelector('body[data-section=practice]')
+  await action(p, 'go', 'today')
+  await p.waitForSelector('.landscape img')
+  assert.deepEqual(await p.evaluate(async () => {
+    const images = [...document.images]
+    await Promise.all(images.map((image) => image.decode()))
+    return images.map((image) => image.naturalWidth)
+  }), [150, 150, 300, 300])
   assert((await p.reload()).fromServiceWorker(), 'Offline handoff failed')
   await action(p, 'begin', 'ES01')
   await p.fill('#answer', 'Studying offline')
@@ -232,6 +290,96 @@ async function offline(context) {
   console.log('Offline reload, local editing and restart passed.')
 }
 
+async function storageFailures(context) {
+  const blocked = await context.newPage()
+  await blocked.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('Denied', 'SecurityError') }
+  })
+  await blocked.goto(url)
+  await blocked.getByRole('alert').filter({ hasText: 'Allow site storage' }).waitFor()
+  await blocked.close()
+
+  const p = await open(context)
+  await action(p, 'begin', 'ES01')
+  const answer = p.locator('#answer')
+  await answer.fill('Saved before storage filled')
+  await draftSaved(p)
+  await p.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      if (args[1] === 'progress') throw new DOMException('Full', 'QuotaExceededError')
+      return put.apply(this, args)
+    }
+    window.freeSpace = () => { IDBObjectStore.prototype.put = put }
+  })
+  await answer.fill('Keep this draft')
+  await p.locator('#toast.open').filter({ hasText: 'Free up space' }).waitFor()
+  await action(p, 'pause')
+  await p.waitForSelector('[data-act=pause]:not([aria-busy])')
+  assert.equal(await answer.isEditable(), true)
+  assert.equal(await answer.inputValue(), 'Keep this draft')
+  await p.evaluate(() => window.freeSpace())
+  await action(p, 'pause')
+  await action(p, 'resume')
+  assert.equal(await answer.inputValue(), 'Keep this draft')
+  await context.close()
+  console.log('Denied storage, unsaved drafts and retry passed.')
+}
+
+async function draftRecovery(context) {
+  const p = await open(context)
+  await action(p, 'begin', 'ES01')
+  const answer = p.locator('#answer')
+  await answer.waitFor()
+  const key = 'studio-reload-draft'
+  const pending = await p.evaluate((key) => {
+    const box = document.querySelector('#answer')
+    box.value = 'Backgrounded before autosave'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    window.dispatchEvent(new Event('studio-pause'))
+    return JSON.parse(sessionStorage.getItem(key))
+  }, key)
+  assert.equal(pending.draft.text, 'Backgrounded before autosave')
+  await draftSaved(p)
+  assert.equal(await p.evaluate((key) => sessionStorage.getItem(key), key), null)
+  await checkEditorFocus(answer)
+  await answer.fill('Edited after returning')
+  await draftSaved(p)
+  await action(p, 'pause')
+  await action(p, 'resume')
+  assert.equal(await answer.inputValue(), 'Edited after returning')
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+
+  // A second suspension can supersede the first handoff before its write
+  // finishes. Commit the earlier edit but interrupt the later one until reload.
+  await p.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (row, key) {
+      if (key === 'progress' && row.value.includes('Interrupted second edit'))
+        throw new DOMException('Full', 'QuotaExceededError')
+      return put.call(this, row, key)
+    }
+    const box = document.querySelector('#answer')
+    for (const text of ['First in flight', 'Interrupted second edit']) {
+      box.value = text
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      window.dispatchEvent(new Event('studio-pause'))
+    }
+  })
+  await p.locator('#toast.open').filter({ hasText: 'Free up space' }).waitFor()
+  const remaining = await p.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), key)
+  assert.equal(JSON.parse(remaining.sending).text, 'First in flight')
+  assert.equal(remaining.draft.text, 'Interrupted second edit')
+  await p.reload()
+  await draftSaved(p)
+  assert.equal(await answer.inputValue(), 'Interrupted second edit')
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+  await p.reload()
+  assert.equal(await answer.inputValue(), 'Interrupted second edit')
+  await context.close()
+  console.log('Draft focus, completed suspension and interrupted reload recovery passed.')
+}
+
 async function devices() {
   // An intercept-only synthetic server. Exercise browser fetch binding, client
   // encryption, a second browser and restored notes without a real database.
@@ -239,8 +387,10 @@ async function devices() {
   const a = await browser.newContext({ serviceWorkers: 'block' })
   const b = await browser.newContext({ serviceWorkers: 'block' })
   let proof
+  let offlineB = false
   for (const ctx of [a, b])
     await ctx.route(/^https:\/\//, async (route) => {
+      if (ctx === b && offlineB) return route.abort('internetdisconnected')
       const req = route.request()
       const headers = {
         'Access-Control-Allow-Origin': '*',
@@ -329,6 +479,37 @@ async function devices() {
   await action(q, 'go', 'progress')
   await action(q, 'go', 'progress/notebook')
   await q.locator('.note:has-text("Incoming notebook change")').waitFor()
+  // Both devices start from the latest copy. Keep the second device's
+  // settings open while it reconnects with a conflicting edit.
+  await q.locator('.toptools .local').filter({ hasText: 'Synced' }).waitFor()
+  await action(p, 'syncPanel')
+  await action(p.locator('dialog'), 'sync')
+  await action(p.locator('dialog'), 'close')
+  async function addNote(page, text) {
+    await action(page, 'note')
+    await page.fill('#ntext', text)
+    await action(page.locator('dialog'), 'savenote')
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' })
+  }
+  offlineB = true
+  await addNote(q, 'Offline note')
+  await q.locator('.toptools .local').filter({ hasText: 'Offline' }).waitFor()
+  await action(q, 'syncPanel')
+  await addNote(p, 'Newer remote note')
+  await p.locator('.toptools .local').filter({ hasText: 'Synced' }).waitFor()
+  const sheet = q.locator('dialog[open]')
+  await button(sheet, 'sync').focus()
+  offlineB = false
+  await q.evaluate(() => window.dispatchEvent(new Event('online')))
+  const compare = button(sheet, 'resolve')
+  await compare.waitFor()
+  assert.equal(await compare.innerText(), 'Compare versions')
+  assert(await compare.evaluate((el) => document.activeElement === el))
+  await compare.click()
+  await sheet.locator('.versions').waitFor()
+  const versions = await sheet.locator('.docsummary').allTextContents()
+  assert.match(versions[0], /Offline note/)
+  assert.match(versions[1], /Newer remote note/)
   await a.close()
   await b.close()
   console.log('Encrypted sync and device pairing passed.')
@@ -339,6 +520,8 @@ async function main() {
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, headless: true })
   await study(await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' }))
   await windows(await browser.newContext({ serviceWorkers: 'block' }))
+  await storageFailures(await browser.newContext({ serviceWorkers: 'block' }))
+  await draftRecovery(await browser.newContext({ serviceWorkers: 'block' }))
   await devices()
   await offline(await browser.newContext())
   assert.deepEqual(errors, [])

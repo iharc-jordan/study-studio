@@ -1,5 +1,6 @@
 """Validate the native project on any host, then verify the built .app on macOS."""
 import argparse
+from base64 import b64encode
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -54,14 +55,22 @@ def check_site():
                 f"Unsupported bundled path {relative}")
         require(path.suffix[1:].lower() in types, f"Missing native MIME type for {relative}")
         files[relative] = path
-    for required in ("index.html", "core/engine.mjs", "data/catalog.json", "manifest.webmanifest", "vault.mjs"):
+    for required in ("index.html", "core/engine.mjs", "data/catalog.json", "manifest.webmanifest", "vault.mjs",
+                     "mark.svg", "playa.svg", "fire.svg"):
         require(required in files, f"Missing shared asset {required}")
     require(len(set(name.lower() for name in files)) == len(files), "Conflicting bundle names on macOS")
     startup = StartupResources()
-    startup.feed(files["index.html"].read_text(encoding="utf-8"))
+    page = files["index.html"].read_text(encoding="utf-8")
+    startup.feed(page)
+    artwork = {name: "data:image/svg+xml;base64," + b64encode(files[name + ".svg"].read_bytes()).decode("ascii")
+               for name in ("mark", "playa", "fire")}
+    for name, value in artwork.items():
+        require(page.count(value) == (2 if name == "mark" else 1), f"Rebuild embedded artwork for {name}.svg")
     manifest = json.loads(files["manifest.webmanifest"].read_text(encoding="utf-8"))
     startup.paths.update(icon["src"] for icon in manifest["icons"])
     for source in sorted(startup.paths):
+        if source == artwork["mark"]:
+            continue
         url = urlsplit(source)
         require(not url.scheme and not url.netloc, f"Bundle {source} for offline startup")
         name = url.path.removeprefix("./").removeprefix("/")

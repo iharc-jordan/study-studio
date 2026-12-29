@@ -2,6 +2,7 @@ import { journalTabs, journal, fold } from './journal.mjs'
 import {
   $,
   $$,
+  artwork,
   icon,
   html,
   txt,
@@ -30,6 +31,46 @@ import {
 import { native, desktop } from './platform.mjs'
 import { labBox } from './labs.mjs'
 
+const memValues = [
+  ['unsure', 'Unsure'],
+  ['2018', 'Ontario training in 2018'],
+  ['later', 'After 2018'],
+  ['new', 'New to me'],
+]
+const exposureValues = [
+  ['unsure', 'Unsure'],
+  ['fresh', 'No recent help or example'],
+  ['reviewed', 'I’ve reviewed something similar'],
+]
+const comparisons = [
+  ['', 'Choose a comparison'],
+  ['explained', 'Correct with a clear explanation'],
+  ['correct', 'Correct on the essentials'],
+  ['partial', 'Partly there'],
+  ['model', 'I used the wrong explanation'],
+  ['wrong', 'Missed it'],
+  ['uncertain', 'I can’t judge this yet'],
+]
+
+// A stale tab can be on a different step from the saved one. Use the draft's
+// fields and the original option labels, even if there was no typed answer.
+export function recoveredDraft(copy) {
+  const choice = (values, value) => values.find(([code]) => code === value)?.[1]
+  const fields = [
+    ['Confidence', copy.confidence],
+    ['When you learned it', choice(memValues, copy.memory)],
+    ['Recent exposure', choice(exposureValues, copy.exposure)],
+    ['Comparison', copy.rating && choice(comparisons, copy.rating)],
+  ]
+  const details = fields.filter(([, value]) => value)
+    .map(([name, value]) => `<p><b>${name}</b><br>${html(value)}</p>`).join('')
+  const flag = 'changed' in copy
+    ? copy.changed ? 'Marked as taught differently' : 'No change in teaching marked'
+    : copy.help ? 'Help used' : 'No help marked'
+  return (copy.text ? `<textarea aria-label="Unsaved answer" rows="4" readonly>${html(copy.text)}</textarea>` : '') +
+    details + `<p>${flag}</p>`
+}
+
 export function screens({
   data,
   run,
@@ -51,7 +92,7 @@ export function screens({
     const count = k === 'review' && due().length ? `<small>${due().length}</small>` : ''
     return `<button type="button" data-act="go" data-val="${k}" class="navitem ${isActive ? 'active' : ''}" ${isActive ? 'aria-current="page"' : ''}>${icon(symbols[k], bar ? 22 : 20)}<span>${labels[k]}</span>${count}</button>`
   }
-  const brand = `<button class="brand" aria-label="Study Studio home" data-act="go" data-val="today"><img src="./mark.svg" alt="" width="36" height="36">Studio</button>`
+  const brand = `<button class="brand" aria-label="Study Studio home" data-act="go" data-val="today"><img src="${artwork('mark')}" alt="" width="36" height="36">Studio</button>`
   function nav() {
     return `<aside id="nav">${brand}
   <nav aria-label="Study Studio">${navItem('today')}${meta('Courses')}${navItem('es')}${navItem('fire')}
@@ -114,7 +155,7 @@ export function screens({
           )
         : go(course, 'Explore lessons')
     return `<article class="course ${course}">
-   <button class="landscape" data-act="go" data-val="${course}" aria-label="Open ${labels[course]}"><img src="./${fire ? 'fire' : 'playa'}.svg" alt=""></button>
+   <button class="landscape" data-act="go" data-val="${course}" aria-label="Open ${labels[course]}"><img src="${artwork(fire ? 'fire' : 'playa')}" alt=""></button>
    <div class="coursebody">
    <div class="between">${label(course)}<span class="muted">${baseline ? pill(a.stage === 'compare' ? 'Compare' : 'Assessment') : n ? icon('Clock3', 15) + ' ' + n.minutes + ' min' : ''}</span></div>
    <h2>${heading}</h2><p>${description}</p>
@@ -574,17 +615,6 @@ export function screens({
   function selectField(id, label, choices) {
     return `<label class="acselect">${label}<select id="${id}">${list(choices, ([val, name]) => `<option value="${val}">${html(name)}</option>`)}</select></label>`
   }
-  const memValues = [
-    ['unsure', 'Unsure'],
-    ['2018', 'Ontario training in 2018'],
-    ['later', 'After 2018'],
-    ['new', 'New to me'],
-  ]
-  const exposureValues = [
-    ['unsure', 'Unsure'],
-    ['fresh', 'No recent help or example'],
-    ['reviewed', 'I’ve reviewed something similar'],
-  ]
   function baselineProbe(r) {
     const a = r.academy
     return `<div class="academyBody"><div class="between">${meta('Recall · ' + a.next)}${pill('Individual firefighter · English')}</div>
@@ -620,15 +650,7 @@ export function screens({
        quote(a.deferral)
      : a.missed
        ? '<p>Recorded as a recall gap. Your training history determines how to revisit it.</p>'
-       : selectField('comparison', 'How does your first answer compare?', [
-           ['', 'Choose a comparison'],
-           ['explained', 'Correct with a clear explanation'],
-           ['correct', 'Correct on the essentials'],
-           ['partial', 'Partly there'],
-           ['model', 'I used the wrong explanation'],
-           ['wrong', 'Missed it'],
-           ['uncertain', 'I can’t judge this yet'],
-         ])
+       : selectField('comparison', 'How does your first answer compare?', comparisons)
  }
  <small>${a.help ? 'Assisted work is recorded separately.' : 'Equivalent wording counts. A later check will test transfer.'}</small>
  <label class="check"><input type="checkbox" id="changed"> I remember being taught something different. Check the dates during training.</label>

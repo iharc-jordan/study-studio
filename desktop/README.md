@@ -2,7 +2,9 @@
 
 Keep the `desktop` and `web` folders together. Double-click **Study Studio.cmd** to open a Chrome app window. The launcher looks for the Codex desktop Python runtime first. It can also use Python 3.12 or newer on your PATH. No Python packages are needed.
 
-The launcher serves the bundled app at [the local desktop address](http://127.0.0.1:17658/). Opening the shortcut again reuses the running service. The listener exits after four hours without a desktop request or heartbeat. It installs no scheduled task. A different browser profile or web address has separate local storage.
+The launcher serves the bundled app at [the local desktop address](http://127.0.0.1:17658/). Opening the shortcut again reuses the running service. An open window checks in locally every five minutes, even when minimized. This does not count as study time. The listener exits after four hours without contact and allows ten minutes to reconnect after a long sleep. Choose **Settings → Quit desktop app** to stop it immediately. A different browser profile or web address has separate local storage.
+
+If the helper stops unexpectedly, the loaded window still has the artwork, lessons, local saving and direct sync. Save your draft and use the shortcut again before reloading or using desktop tutoring. Other devices can sync with this computer turned off.
 
 ## Progress and privacy
 

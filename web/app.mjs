@@ -3,6 +3,7 @@ import { NOTE_KINDS } from './core/common.mjs'
 import {
   $,
   $$,
+  artwork,
   icon,
   html,
   txt,
@@ -28,7 +29,7 @@ import {
   openStorage,
 } from './platform.mjs'
 import { Workspace } from './store.mjs'
-import { screens } from './screens.mjs'
+import { screens, recoveredDraft } from './screens.mjs'
 import { controls } from './settings.mjs'
 import { createPractice } from './practice.mjs'
 import { updateLab } from './labs.mjs'
@@ -113,6 +114,11 @@ async function finishNote(announcement) {
       if ($('#log-search').value || $('#log-course').value || $('#log-kind').value)
         announcement += ' Current filters still apply.'
     } else await route('progress/notebook')
+  } else {
+    // The next visibility check should not announce our own note as a remote
+    // change. Leave any lesson editor and its selection exactly where they are.
+    data.notes = (await api('state')).notes
+    if (data.notes.length) $('.import-hint')?.remove()
   }
   toast(announcement)
 }
@@ -255,13 +261,25 @@ function showForm(form) {
 // A reload cannot wait behind a previous save. Hand the last edit to the
 // replacement page in this tab, without writing an answer into the URL.
 const reloadKey = 'studio-reload-draft'
+let handoff
 function rememberReload() {
   if (!run || !$('#answer')) return
   const sending = pendingDraft?.target === run ? pendingDraft.fingerprint : null
   if (!sending && !pendingCopy()) return
   try {
-    sessionStorage.setItem(reloadKey, JSON.stringify({ ...ref(), draft: formData(), sending }))
+    const draft = formData()
+    const value = JSON.stringify({ ...ref(), draft, sending })
+    sessionStorage.setItem(reloadKey, value)
+    handoff = { target: run, fingerprint: JSON.stringify(draft), value }
   } catch {}
+}
+function finishHandoff(target, fingerprint) {
+  // A second suspension can replace the handoff while the first write is in flight.
+  if (handoff?.target !== target || handoff.fingerprint !== fingerprint) return
+  try {
+    if (sessionStorage.getItem(reloadKey) === handoff.value) sessionStorage.removeItem(reloadKey)
+  } catch {}
+  handoff = null
 }
 function restoreDraft() {
   clearTimeout(draftTimer)
@@ -323,8 +341,9 @@ async function saveDraft(keepalive = false) {
         lastDraft = fingerprint
         target.draftVersion = saved.draftVersion
         target.draft = form.text
-        const { text, ...fields } = form
-        target.form = fields
+        // Keep only the fields accepted for this step, exactly as a later view returns them.
+        target.form = saved.form
+        finishHandoff(target, fingerprint)
       }
     } finally {
       if (pendingDraft === request) pendingDraft = null
@@ -339,9 +358,8 @@ function pendingCopy() {
 function showCopy(copy) {
   modal(
     'Another tab saved first',
-    `<p>The saved version is intact. Here is your unsaved answer from this tab. Copy anything you want to keep before closing this message.</p>
- <textarea aria-label="Unsaved answer" rows="4" readonly>${html(copy.text)}</textarea>
- <p>${copy.help ? 'Help used' : 'No help marked'}${copy.confidence ? ' · ' + html(copy.confidence) + ' confidence' : ''}</p>
+    `<p>The saved version is intact. Here are your unsaved changes from this tab. Copy anything you want to keep before closing this message.</p>
+ ${recoveredDraft(copy)}
  ${button('close', 'Got it', '', 'primary')}`,
   )
 }
@@ -1074,7 +1092,7 @@ async function refreshVisible() {
   }
   if (!target || current?.rev === target.rev) window.scrollTo(0, y)
   else pageTop()
-  toast('Updated from the latest saved copy.')
+  if (!store.problem) toast('Updated from the latest saved copy.')
 }
 async function prepare() {
   if (chatBusy) throw Error('Wait for the tutor’s reply before switching workspaces.')
@@ -1122,6 +1140,21 @@ function resume() {
   if (store.paired) store.sync()
   if (safeToLoad()) afterRemote()
 }
+// Only the local helper needs to know this window is still open. An inactive
+// tab must not accrue study time, contact the tutor or keep cloud sync busy.
+let desktopUnavailable = false
+async function checkDesktop() {
+  if (!desktop || closed) return
+  try {
+    await local('status')
+    desktopUnavailable = false
+  } catch (error) {
+    if (!closed && !document.hidden && !desktopUnavailable) {
+      desktopUnavailable = true
+      toast(error.message)
+    }
+  }
+}
 window.addEventListener('pagehide', suspend)
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) resume()
@@ -1129,7 +1162,11 @@ window.addEventListener('pageshow', (e) => {
 window.addEventListener('online', resume)
 window.addEventListener('studio-resume', resume)
 window.addEventListener('studio-pause', suspend)
-document.addEventListener('visibilitychange', () => (document.hidden ? suspend() : resume()))
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return suspend()
+  checkDesktop()
+  resume()
+})
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (store?.options.theme === 'system') setAppearance('system', store.options.reading)
 })
@@ -1168,14 +1205,11 @@ async function boot() {
   setInterval(() => {
     if (Date.now() - lastActivity < 300000) resume()
   }, 45000)
-  if (desktop)
-    setInterval(() => {
-      if (!closed && !document.hidden) local('status').catch((e) => toast(e.message))
-    }, 300000)
+  if (desktop) setInterval(checkDesktop, 300000)
   ensureOffline()
 }
 boot().catch((e) => {
   $('#app').innerHTML =
-    `<div class="splash"><img src="./mark.svg" alt="" width="52" height="52"><h1>Study Studio</h1><p role="alert">${html(e.message)}</p><button type="button" id="retry" class="primary">Try again</button></div>`
+    `<div class="splash"><img src="${artwork('mark')}" alt="" width="52" height="52"><h1>Study Studio</h1><p role="alert">${html(e.message)}</p><button type="button" id="retry" class="primary">Try again</button></div>`
   $('#retry').addEventListener('click', () => location.reload())
 })

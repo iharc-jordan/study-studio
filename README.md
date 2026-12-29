@@ -30,13 +30,13 @@ Each installation starts with its own record. **Settings → Devices & backups**
 - On a connected device, select **Connect another device**. On the new device, choose **Connect your workspace** and scan the QR in the iOS app or enter the code. Review the incoming copy, then choose **Connect & sync**.
 - A pairing code grants full access. Keep it private. Use a trusted installation and a private device profile. The web app stores the code and local study record in that browser profile. The iOS app keeps the code in the device Keychain and the record in protected app storage.
 - Pause before switching devices and look for **Synced**. If two devices edit offline, compare the two versions and save both files before selecting one. Studio keeps the other copy locally until the next transfer.
-- Back up before clearing storage or uninstalling. JSON backups include answers, drafts, notes and saved tutor text. They are readable files and exclude pairing codes. Store them privately.
+- Back up before clearing storage or uninstalling. JSON backups include answers, drafts, notes and saved tutor text. They are readable files and exclude pairing codes. Store them privately. Studio accepts backups up to 32 MiB in UTF-8. A larger record from an older browser installation can still be downloaded as a readable archive.
 
 Connected clients encrypt the record on device. A separate derived proof grants access to a single pre-provisioned database row. The service receives encrypted data, version and request metadata. It cannot recover a lost pairing code for you. The public project key in the app is a service identifier. No privileged credential is needed by clients.
 
 ## Development
 
-The shared app uses browser modules and local assets without a runtime package install. Serve only `web/` from a loopback address for local development. To test offline behavior after changes, regenerate the worker and close old app windows.
+The shared app uses browser modules and local assets without a runtime package install. Serve only `web/` from a loopback address for local development. Edit artwork in `mark.svg`, `playa.svg` and `fire.svg`. The command below embeds those files in the launch page and regenerates the offline worker. Close older app windows to test an update.
 
 ```sh
 node scripts/precache.mjs
@@ -57,6 +57,7 @@ python ios/check_bundle.py
 npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
 npx playwright install chromium
 node tests/browser.cjs
+node tests/desktop_idle.cjs
 ```
 
 The tests use disposable storage and synthetic records. The browser suite covers two isolated profiles, offline startup, a complete lesson, pausing the baseline, UI input, conflicts and backup handling. The [iOS workflow](.github/workflows/ios.yml) runs the Swift and interface tests on iPhone and iPad simulators. [Release packaging](ios/RELEASE.md) is separate from pull requests.

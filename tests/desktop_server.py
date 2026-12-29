@@ -211,6 +211,27 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.app.maintain(), 1)
         self.assertTrue(self.app.exit.is_set())
 
+    async def test_waking_a_sleeping_pc_gives_open_tabs_time_to_reconnect(self):
+        wake = self.app.last + 12 * 60 * 60
+        self.assertFalse(self.app.idle(wake))
+        for elapsed in range(1, server.WAKE_GRACE):
+            self.assertFalse(self.app.idle(wake + elapsed))
+        self.assertTrue(self.app.idle(wake + server.WAKE_GRACE))
+
+    async def test_heartbeat_after_sleep_is_local_and_keeps_the_listener_alive(self):
+        self.app.last -= server.IDLE * 2
+        self.app.last_tick = self.app.last
+        self.assertFalse(self.app.idle(time.monotonic()))
+        with patch.object(server, "read_pairing") as pairing:
+            status, headers, body = await self.post("status")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["cache-control"], "no-store")
+            self.assertEqual(json.loads(body), {"ok": True})
+            pairing.assert_not_called()
+        for elapsed in range(0, server.IDLE, 60):
+            self.assertFalse(self.app.idle(self.app.last + elapsed))
+        self.assertTrue(self.app.idle(self.app.last + server.IDLE))
+
     async def test_bootstrap_only_releases_the_approved_file_value(self):
         with patch.object(server, "TutorAI"), patch.object(server, "read_pairing", return_value=None) as read:
             # No production listener, account or user directory is opened.

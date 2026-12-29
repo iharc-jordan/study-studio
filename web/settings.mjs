@@ -1,4 +1,4 @@
-import { $, html, list, icon, button, modal, line, meta, toast, syncText } from './ui.mjs'
+import { $, html, list, icon, button, modal, line, meta, toast, syncAction, syncText } from './ui.mjs'
 import {
   native,
   desktop,
@@ -8,9 +8,11 @@ import {
   setAppearance,
   importText,
   exportText,
+  fitsBackup,
   pulse,
 } from './platform.mjs'
 import { displayCode } from './vault.mjs'
+import qrcode from './qrcode.mjs'
 import { summary, pristine } from './store.mjs'
 import { cacheStatus, webOptions, installWeb, ensureOffline } from './offline.mjs'
 
@@ -65,8 +67,15 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
   })
   const close = () => d.close()
   const download = async (data, kind = 'Backup') => {
-    const filename = 'Study Studio ' + kind + ' ' + new Date().toISOString().slice(0, 10) + '.json'
-    if (await exportText(data, filename)) toast(native ? 'Backup shared.' : 'Backup download started.')
+    const archive = !native && !fitsBackup(data)
+    const filename = 'Study Studio ' + (archive ? 'Archive' : kind) + ' ' + new Date().toISOString().slice(0, 10) + '.json'
+    if (!(await exportText(data, filename, { archive }))) return
+    if (archive) {
+      modal('Archive download started',
+        `<p>This older record exceeds the 32 MiB import limit. You can read the JSON file, but Studio can’t restore it at this size.</p>
+        <p>Keep the file private. Save a smaller backup before switching devices.</p>
+        ${button('close', 'Got it', '', 'primary')}`)
+    } else toast(native ? 'Backup shared.' : 'Backup download started.')
   }
   function settings() {
     const prefs = store.options
@@ -90,7 +99,7 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
     modal(
       'Devices & backups',
       `<div class="status-panel"><div data-sync>${syncText(store.status)}</div><p id="syncmessage">${html(store.status.message)}</p>
-    ${connected ? (store.problem ? button('resolve', 'Compare versions', 'History', 'primary') : button('sync', 'Sync now', 'RefreshCw', 'secondary')) : button('pair', 'Connect this device', 'QrCode', 'primary')}</div>
+    ${connected ? syncAction(store.status) : button('pair', 'Connect this device', 'QrCode', 'primary')}</div>
     <div class="setting-list">${connected ? item('pairCode', 'QrCode', 'Connect another device', 'Show a private QR and pairing code') : ''}
     ${item('backup', 'FileDown', 'Save a backup', 'Includes answers, notes, drafts and tutor conversations')}
     ${item('restore', 'FileUp', 'Open a backup', 'Compare copies before switching')}
@@ -221,7 +230,6 @@ export function controls({ store, refresh, prepare, closeApp, openLibrary }) {
         return
       case 'pairCode': {
         const code = await store.code()
-        const { default: qrcode } = await import('./qrcode.mjs')
         const qr = qrcode(0, 'Q')
         qr.addData(code, 'Alphanumeric')
         qr.make()

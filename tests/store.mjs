@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { Workspace, createDocument, summary, pristine } from '../web/store.mjs'
 import { newCode, normalizeCode, displayCode, keysFor, seal, unseal } from '../web/vault.mjs'
-import { conflict } from '../web/platform.mjs'
+import { conflict, exportText, fitsBackup } from '../web/platform.mjs'
 import { request } from '../web/core/engine.mjs'
 const catalog = JSON.parse(fs.readFileSync(new URL('../web/data/catalog.json', import.meta.url)))
 const note = (text) => ({ kind: 'Learning note', course: 'es', text })
@@ -471,4 +471,56 @@ test('failed storage commit, bad backup and outdated preview never overwrite a g
   }
   await assert.rejects(a.api('note', note('breaks')))
   assert.equal((await a.api('state')).notes.length, 1)
+})
+
+test('large indented backups restore and export compactly for older clients', async () => {
+  const { open } = setup()
+  const source = await open()
+  await source.api('note', note('é'.repeat(1500)))
+  const doc = await source.readDocument()
+  const first = doc.record.notes[0]
+  doc.record.notes = Array.from({ length: 4000 }, (_, i) => ({ ...first, n: i + 1 }))
+  const legacy = JSON.stringify(doc, null, 2)
+  const oldLimit = 12 * 1024 * 1024
+  assert.ok(Buffer.byteLength(legacy) > oldLimit)
+  await source.restore(await source.preview(legacy))
+  const compact = await source.backup()
+  assert.ok(Buffer.byteLength(compact) <= oldLimit)
+  const target = await open()
+  await target.restore(await target.preview(compact))
+  assert.deepEqual((await target.readDocument()).record.notes, doc.record.notes)
+})
+
+test('the 32 MiB backup limit counts UTF-8 bytes before parsing or downloading', async () => {
+  const client = await setup().open()
+  const current = await client.backup()
+  const limit = 32 * 1024 * 1024
+  const boundary = current.padEnd(limit)
+  assert.equal((await client.preview(boundary)).document.id, JSON.parse(current).id)
+  const oversized = '漢'.repeat(Math.floor(limit / 3) + 1)
+  assert.ok(oversized.length < 12 * 1024 * 1024 && Buffer.byteLength(oversized) > limit)
+  await assert.rejects(client.preview(oversized), /32 MiB/)
+  await assert.rejects(exportText(oversized, 'test.json'), /32 MiB/)
+  assert.equal(await client.backup(), current)
+})
+
+test('older oversized records can be archived and reduced without allowing new growth', async () => {
+  const { open } = setup()
+  const storage = memory()
+  const source = await open(storage)
+  await source.api('note', note('漢'.repeat(1500)))
+  // An older browser could already have saved a larger document.
+  const row = await storage.read()
+  const db = JSON.parse(row.value)
+  const first = db.document.record.notes[0]
+  db.document.record.notes = Array.from({ length: 7400 }, (_, i) => ({ ...first, n: i + 1 }))
+  await storage.write(row.version, JSON.stringify(db))
+  const client = await open(storage)
+  assert.equal(fitsBackup(await client.backup()), false)
+  const before = client.version
+  await assert.rejects(client.api('note', note('Keep the original safe')), /32 MiB/)
+  assert.equal(client.version, before)
+  await client.api('delete_note', { original: first })
+  assert.equal(client.version, before + 1)
+  assert.equal(client.db.document.record.notes.length, 7399)
 })

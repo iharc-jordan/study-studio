@@ -7,6 +7,12 @@ export const html = (s) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 export const txt = (s) => html(s).replace(/\n/g, '<br>')
+// Use the copy bundled with this document, even on a first visit offline.
+// The relative path also supports an older launch document during an upgrade.
+export function artwork(name) {
+  const tag = globalThis.document?.head?.querySelector(`[data-art="${name}"]`)
+  return html(tag?.getAttribute(name === 'mark' ? 'href' : 'content') || `./${name}.svg`)
+}
 export const icon = (name, size = 19) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(
     icons[name] || []
@@ -104,12 +110,27 @@ export function syncText(s) {
   }[s.kind]
   return `<span class="sync ${['error', 'conflict'].includes(s.kind) ? 'warn' : ''}">${icon(symbol, 16)}${html(s.text)}</span>`
 }
+const syncCommand = (s) =>
+  s.kind === 'conflict'
+    ? ['resolve', 'Compare versions', 'History', 'primary']
+    : ['sync', 'Sync now', 'RefreshCw', 'secondary']
+export const syncAction = (s) => button(...syncCommand(s), '', 'data-sync-action')
 export function showStatus(s) {
   for (const btn of $$('[data-sync]')) {
     btn.innerHTML = syncText(s)
     btn.setAttribute('title', s.message)
   }
   if ($('#syncmessage')) $('#syncmessage').textContent = s.message
+  // Reconnection can discover a conflict while the sheet is open. Update
+  // the existing button so the sheet keeps its scroll position and focus.
+  const action = $('#dialog[open] [data-sync-action]')
+  if (!action) return
+  const [name, caption, image, style] = syncCommand(s)
+  if (action.dataset.act !== name) {
+    action.dataset.act = name
+    action.className = style
+    action.innerHTML = icon(image, 18) + caption
+  }
 }
 export const mediaTime = () =>
   Number(

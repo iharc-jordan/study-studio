@@ -40,3 +40,5 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Run browser checks
         run: node tests/browser.cjs
+      - name: Verify a desktop window after its local server stops
+        run: node tests/desktop_idle.cjs

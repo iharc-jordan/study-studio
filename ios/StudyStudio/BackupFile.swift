@@ -3,19 +3,20 @@ import UniformTypeIdentifiers
 
 /// Files presents this copy to the user. The protected on-device store stays private.
 struct BackupFile: FileDocument {
-    static let importLimit = 12 * 1024 * 1024
+    // Read older indented exports up to the same UTF-8 limit as new files.
+    static let limit = 32 * 1024 * 1024
     static var readableContentTypes: [UTType] { [.json] }
     let bytes: Data
 
     init(value: String) throws {
         guard !value.isEmpty else { throw StudyError.invalid }
-        guard value.utf8.count <= StudyRecord.limit else { throw StudyError.tooLarge }
+        guard value.utf8.count <= Self.limit else { throw StudyError.backupTooLarge }
         bytes = Data(value.utf8)
     }
 
     init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents,
-              data.count <= Self.importLimit else { throw StudyError.unreadable }
+        guard let data = configuration.file.regularFileContents, !data.isEmpty else { throw StudyError.unreadable }
+        guard data.count <= Self.limit else { throw StudyError.backupTooLarge }
         bytes = data
     }
 
@@ -47,7 +48,7 @@ struct BackupFile: FileDocument {
         return try output.get()
     }
 
-    static func boundedText(_ file: URL, limit: Int = BackupFile.importLimit) throws -> String {
+    static func boundedText(_ file: URL, limit: Int = BackupFile.limit) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var data = Data()

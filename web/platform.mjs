@@ -104,9 +104,30 @@ export async function speak(text, rate = 1, onStart = () => {}) {
   })
 }
 
-export async function exportText(value, filename) {
+// Match BackupFile on iOS. Older backups can be much larger than the saved
+// record because they include indentation, so accept the full export limit.
+export const backupLimit = 32 * 1024 * 1024
+export const utf8Size = (text) => new TextEncoder().encode(text).byteLength
+export const fitsBackup = (text) =>
+  text.length * 3 <= backupLimit || (text.length <= backupLimit && utf8Size(text) <= backupLimit)
+function checkBackupSize(bytes) {
+  if (bytes > backupLimit) throw new Error('Backups can be up to 32 MiB.')
+}
+export function checkedBackupText(text) {
+  if (typeof text !== 'string') throw new Error('Choose a readable Study Studio JSON file.')
+  // Each UTF-16 code unit takes one to three UTF-8 bytes. Only allocate an
+  // encoded copy when the character count alone cannot settle the size.
+  checkBackupSize(text.length)
+  if (text.length * 3 > backupLimit) checkBackupSize(utf8Size(text))
+  return text
+}
+export async function exportText(value, filename, { archive = false } = {}) {
   if (native) return (await system('export', { value, filename })).saved
-  const href = URL.createObjectURL(new Blob([value], { type: 'application/json' }))
+  const file = new Blob([value], { type: 'application/json' })
+  // Older browser profiles could grow past the file import limit. Preserve
+  // access to that data as an explicitly labelled, readable archive.
+  if (!archive) checkBackupSize(file.size)
+  const href = URL.createObjectURL(file)
   const a = document.createElement('a')
   a.download = filename
   a.href = href
@@ -132,7 +153,7 @@ export async function importText() {
       input.remove()
       try {
         if (!file) return resolve(null)
-        if (file.size > 12 * 1024 * 1024) throw new Error('Choose a backup smaller than 12 MB.')
+        checkBackupSize(file.size)
         resolve(await file.text())
       } catch (e) {
         reject(e)
@@ -167,9 +188,12 @@ export async function openStorage() {
   const db = await new Promise((resolve, reject) => {
     const req = indexedDB.open('study-studio-locals-v1', 1)
     req.onupgradeneeded = () => req.result.createObjectStore('kv')
-    req.onerror = () =>
-      reject(new Error('Studio needs device storage. Enable site storage or leave private browsing.'))
+    req.onerror = () => reject(req.error)
     req.onsuccess = () => resolve(req.result)
+  }).catch(() => {
+    // Privacy settings may deny indexedDB.open synchronously, before a
+    // request exists. Give the same recovery steps in either case.
+    throw new Error('Studio needs device storage. Allow site storage or leave private browsing, then try again.')
   })
   db.onversionchange = () => db.close()
   function transact(mode, key, update) {
@@ -188,11 +212,12 @@ export async function openStorage() {
         }
       }
       tx.oncomplete = () => resolve(result)
-      tx.onabort = () =>
-        reject(
-          cause ||
-            new Error('This device could not save your record. Check available storage before leaving.'),
-        )
+      tx.onabort = () => reject(cause || tx.error)
+    }).catch((error) => {
+      if (error?.code === 'storage_conflict') throw error
+      if (mode === 'readonly')
+        throw new Error('Studio could not read your saved work. Check site storage and try again.')
+      throw new Error('This device could not save your record. Free up space and try again before leaving.')
     })
   }
   return {

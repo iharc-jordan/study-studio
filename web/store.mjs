@@ -1,6 +1,6 @@
 import { request, createRecord, validateCatalog, validateRecord } from './core/engine.mjs'
 import { keysFor, normalizeCode, Vault } from './vault.mjs'
-import { conflict, native } from './platform.mjs'
+import { backupLimit, checkedBackupText, conflict, native, utf8Size } from './platform.mjs'
 
 const revisionId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -148,6 +148,20 @@ function checkDB(catalog, db) {
   return db
 }
 
+// Keep each saved document exportable. A previously oversized browser record
+// can still be read, archived, reduced, or replaced. Count the current copy
+// separately from the recovery snapshot kept during a transfer.
+function serializeCommit(next, before) {
+  const value = JSON.stringify(next)
+  if (value.length * 3 > backupLimit) {
+    const size = utf8Size(JSON.stringify(next.document))
+    if (size > backupLimit && size > utf8Size(JSON.stringify(before.document))) {
+      throw new Error('This change won’t fit in a 32 MiB backup. Copy your edit and save a file before reducing old notes.')
+    }
+  }
+  return value
+}
+
 export class Workspace {
   constructor(
     catalog,
@@ -232,7 +246,7 @@ export class Workspace {
         if (this.version > 0 && equal(next, db)) return result
         checkDB(this.catalog, next)
         try {
-          const version = await this.storage.write(this.version, JSON.stringify(next))
+          const version = await this.storage.write(this.version, serializeCommit(next, db))
           this.version = version
           this.db = next
           return result
@@ -335,12 +349,11 @@ export class Workspace {
     return this.transaction((db) => {
       const doc = previous ? db.previous : db.document
       if (!doc) throw new Error('No earlier local copy is available.')
-      return JSON.stringify(doc, null, 2)
+      return JSON.stringify(doc)
     })
   }
   async preview(text) {
-    if (typeof text !== 'string' || text.length > 12 * 1024 * 1024)
-      throw new Error('Choose a backup smaller than 12 MB.')
+    checkedBackupText(text)
     let doc
     try {
       doc = JSON.parse(text)

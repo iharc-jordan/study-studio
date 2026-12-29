@@ -11,9 +11,9 @@ enum StudyError: Error, Equatable {
         case .invalid:
             return ["error": "invalid_request", "message": "Check the selection and try again."]
         case .tooLarge:
-            return ["error": "too_large", "message": "This file exceeds the 32 MB limit."]
+            return ["error": "too_large", "message": "This record is too large to save. Your previous copy is intact."]
         case .backupTooLarge:
-            return ["error": "too_large", "message": "Choose a backup smaller than 12 MB."]
+            return ["error": "too_large", "message": "Backups can be up to 32 MiB."]
         case .storage:
             return ["error": "storage_unavailable", "message": "Unlock the device and check available storage before retrying."]
         case .unreadable:
@@ -45,7 +45,9 @@ actor StudyRecord {
         #endif
         return StudyRecord(file: URL.applicationSupportDirectory.appending(path: "StudyStudio/record.plist"))
     }()
-    static let limit = 32 * 1024 * 1024
+    // An atomic save can contain two complete backups after a transfer.
+    // Reserve a further MiB for settings, revision and sync metadata.
+    static let limit = 2 * BackupFile.limit + 1024 * 1024
 
     struct Snapshot: Codable, Equatable {
         let version: Int

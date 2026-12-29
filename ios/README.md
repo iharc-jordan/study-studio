@@ -23,7 +23,7 @@ For a release archive, follow [Packaging for TestFlight](RELEASE.md). Run `pytho
 ## Native features
 
 - The record and its revision live together in Application Support. Writes use atomic replacement with [complete file protection](https://developer.apple.com/documentation/foundation/nsdata/writingoptions/completefileprotection). A stale revision fails so a newer draft survives.
-- Files imports and exports are user-initiated. The app reads a selected UTF-8 file up to 12 MiB and passes the contents to the study engine for validation. Keep exported files private.
+- Imports and exports are user-initiated. The app reads a selected UTF-8 backup up to 32 MiB and passes the contents to the study engine for validation. Keep exported files private.
 - [Speech synthesis](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer) requests Mexican Spanish. A completed playback returns `spoken: true`. An interrupted or unavailable voice must leave the listening attempt unscored.
 - The optional Spanish tutor checks the [on-device model](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) on iOS 26 or later. It requires a compatible device with the model available. Only the current Spanish learning step, up to four recent messages and the new question go into a fresh model session. Checks and fire topics are excluded. The app stops the request when it leaves the foreground. Generated replies can contain mistakes and never set grades.
 - One optional daily reminder follows the device's local clock. Notification access is requested only when enabling reminders.

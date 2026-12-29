@@ -1,10 +1,22 @@
-import { screens } from '../web/screens.mjs'
+import { screens, recoveredDraft } from '../web/screens.mjs'
 import { createRecord, request } from '../web/core/engine.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const catalog = JSON.parse(fs.readFileSync(new URL('../web/data/catalog.json', import.meta.url)))
+test('draft recovery shows unsaved fire selections and protects free text', () => {
+  const fields = recoveredDraft({ memory: '2018', exposure: 'reviewed', text: '', help: true })
+  assert.match(fields, /Ontario training in 2018/)
+  assert.match(fields, /reviewed something similar/)
+  assert.match(fields, /Help used/)
+  assert.doesNotMatch(fields, /textarea/)
+  const comparison = recoveredDraft({ rating: 'partial', changed: true, text: '</textarea><b>Example' })
+  assert.match(comparison, /Partly there/)
+  assert.match(comparison, /Marked as taught differently/)
+  assert.match(comparison, /&lt;\/textarea&gt;&lt;b&gt;Example/)
+  assert.doesNotMatch(comparison, /No help marked/)
+})
 function model(seed) {
   const rec = createRecord(catalog, seed)
   const call = (path, body) => request(catalog, rec, path, body)
