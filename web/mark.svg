@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="lagoon" x2="0.8" y2="1"><stop stop-color="#1d7161"/><stop offset="1" stop-color="#083e38"/></linearGradient>
+    <linearGradient id="paper" x2="0.8" y2="1"><stop stop-color="#fffef3"/><stop offset="1" stop-color="#f9edcf"/></linearGradient>
+    <linearGradient id="sun" x2="0.8" y2="1"><stop stop-color="#ffd081"/><stop offset="1" stop-color="#ff9653"/></linearGradient>
+  </defs>
+  <path fill="url(#lagoon)" d="M0 0H128V128H0z"/>
+  <path fill="#063d35" opacity=".55" d="M19 45q22-1 42 12v51C47 98 34 95 19 96zm90 0q-22-1-42 12v51c14-10 27-13 42-12z"/>
+  <path fill="#95cbb3" d="M17 47q24 0 43 13v44Q40 92 17 93zm94 0q-24 0-43 13v44q20-12 43-11z"/>
+  <path fill="url(#paper)" d="M23 39q20-1 38 13v48Q45 87 23 87zm82 0q-20-1-38 13v48q16-13 38-13z"/>
+  <path fill="#98d9b5" d="M43 17c16 0 23 12 21 27-13-4-21-13-21-27Z"/>
+  <circle cx="81" cy="28.5" r="11.5" fill="url(#sun)"/>
+</svg>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f8f7f2">
+    <meta name="color-scheme" content="light dark">
+    <meta name="apple-mobile-web-app-title" content="Study Studio">
+    <meta name="description" content="Practise everyday Mexican Spanish and revisit fire science through short lessons, conversation and spaced recall.">
+    <meta name="referrer" content="no-referrer">
+    <!--DESKTOP-->
+    <title>Study Studio</title>
+    <link rel="icon" href="./mark.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./icon-180.png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="preload" href="./fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./style.css">
+    <link rel="stylesheet" href="./academy.css">
+    <link rel="stylesheet" href="./practice.css">
+    <link rel="stylesheet" href="./studio.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main" id="skip">Skip to content</a>
+    <div id="app"><div class="splash"><img src="./mark.svg" alt="" width="56" height="56"><h1>Study Studio</h1><p role="status">Opening your workspace…</p><noscript>Please enable JavaScript to use Studio.</noscript></div></div>
+    <div id="toast" aria-live="polite" role="status"></div>
+    <audio id="stream" autoplay playsinline></audio>
+    <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+  </body>
+</html>

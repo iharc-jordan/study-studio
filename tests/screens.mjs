@@ -1,0 +1,68 @@
+import { screens } from '../web/screens.mjs'
+import { createRecord, request } from '../web/core/engine.mjs'
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const catalog = JSON.parse(fs.readFileSync(new URL('../web/data/catalog.json', import.meta.url)))
+function model() {
+  const rec = createRecord(catalog)
+  const call = (path, body) => request(catalog, rec, path, body)
+  const render = (viewName, run) => {
+    const data = call('state')
+    const s = screens({
+      viewName,
+      data,
+      run,
+      store: { options: {}, status: { text: 'Saved' }, name: '<svg onload="x">' },
+      bookFilter: '',
+      bookCategory: 'All',
+      reviewCourse: 'all',
+    })
+    const page = s.nav() + s.topbar() + s.page() + s.tabs()
+    assert.doesNotMatch(page, /undefined|NaN|<svg onload=/)
+    return page
+  }
+  return { call, render }
+}
+test('all main routes render without a previous record, HTML in a name is escaped', () => {
+  const { render } = model()
+  for (const view of ['today', 'es', 'courses', 'fire', 'review', 'library', 'map', 'progress']) {
+    const page = render(view)
+    assert.match(page, /&lt;svg/)
+    assert.ok(page.includes('<h1>'))
+  }
+  assert.match(render('today'), /Start lesson/)
+  assert.doesNotMatch(render('progress'), /Last wording|Earlier A1|2 confirmed/)
+})
+test('lesson and baseline screens protect answers, transcript and sources', () => {
+  const { render, call } = model()
+  const lesson = call('begin', { unit: 'ES01' })
+  assert.match(render('lesson', lesson), /Predict/)
+  const baseline = call('begin', { unit: 'academy' })
+  const probe = render('lesson', baseline)
+  assert.doesNotMatch(probe, /What to look for|id="chat"|href="https:/)
+  assert.match(probe, /from memory/)
+  const key = catalog.bank.items[0].forms.C.key
+  assert.ok(!probe.includes(key))
+})
+test('all steps of a Spanish lesson render including the language builder and rating', () => {
+  const { render, call } = model()
+  let r = call('begin', { unit: 'ES03' })
+  while (!r.finished) {
+    const page = render('lesson', r)
+    if (r.stage === 'learn') assert.ok(page.includes('Build the phrase'))
+    if (r.stage === 'check')
+      assert.doesNotMatch(page, /One possible answer|Talk it through|id="chat"|type="range"/)
+    r = call('submit', {
+      id: r.id,
+      rev: r.rev,
+      draftVersion: r.draftVersion,
+      text: '<svg onload="x">',
+      confidence: 'low',
+      rating: 'partial',
+    })
+  }
+  assert.match(render('lesson', r), /Saved comparison/)
+  assert.match(render('progress'), /Review attempts/)
+})

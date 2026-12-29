@@ -1,0 +1,243 @@
+.acroom {
+  max-width: 840px;
+  margin: auto;
+}
+.acroom .studyhead {
+  margin-bottom: 22px;
+}
+.acroom .studyhead h1 {
+  margin: 16px 0;
+}
+.firebar {
+  width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #eee7df;
+  accent-color: var(--brown);
+}
+.firebar::-webkit-progress-bar {
+  background: #eee7df;
+}
+.firebar::-webkit-progress-value {
+  background: var(--brown);
+  border-radius: 9px;
+}
+.baselineBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 35px;
+  padding: 26px 30px;
+  background: #faede2;
+  border: 1px solid #edd3c2;
+  border-radius: 18px;
+  margin: 12px 0 25px;
+}
+.baselineBanner > div:last-child {
+  display: grid;
+  gap: 10px;
+  min-width: 193px;
+  text-align: center;
+}
+.baselineBanner h2 {
+  margin: 7px 0 10px;
+}
+.baselineBanner p,
+.trackgrid p,
+.acrefs small {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #475950;
+}
+.baselineBanner .primary,
+.acroom .primary {
+  background: #973f24;
+}
+.baselineBanner .primary:hover,
+.acroom .primary:hover {
+  background: #76301e;
+}
+.academyBody {
+  display: grid;
+  gap: 17px;
+}
+.academyBody > *,
+.acfields > *,
+.trackgrid > * {
+  min-width: 0;
+}
+.academyBody .minor,
+.academyBody .quote,
+.academyBody .example,
+.academyBody fieldset,
+.academyBody > h2,
+.academyBody textarea,
+.academyBody .check {
+  margin: 0;
+}
+.academyBody #draftstatus {
+  font-size: 13px;
+  margin-top: 3px;
+}
+.academyBody textarea {
+  min-height: 108px;
+}
+.academyBody h2 {
+  line-height: 1.27;
+}
+.acroom .protected {
+  margin: 16px auto;
+  justify-content: center;
+}
+.acfields,
+.trackgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.acselect {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.acselect select {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 8px;
+  border: 1px solid #cbd5ca;
+  background: white;
+  border-radius: 10px;
+  font-weight: 400;
+  font-size: 15px;
+}
+.acminor {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  justify-content: space-between;
+}
+.acminor .link {
+  font-size: 14px;
+}
+.acrefs {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.acrefs > div {
+  border-left: 3px solid #d7a28a;
+  padding: 2px 0 2px 13px;
+  font-size: 14px;
+}
+.acrefs small {
+  display: block;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.blockrow.now {
+  background: #fcf2e9;
+}
+.blockrow .blockbar {
+  min-width: 125px;
+}
+.blockrow .duedate {
+  min-width: 60px;
+  text-align: right;
+}
+.blockrow .badge {
+  font-size: 14px;
+}
+.trackgrid {
+  margin: 20px 0;
+}
+.trackgrid h3 {
+  font-size: 1.22rem;
+  margin: 14px 0 8px;
+  line-height: 1.26;
+}
+.trackgrid .panel {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+}
+.trackgrid .between {
+  width: 100%;
+}
+.trackgrid p {
+  margin: 0 0 14px;
+}
+.trackgrid button {
+  margin-top: auto;
+}
+.acmetrics {
+  margin-bottom: 16px;
+}
+.acmetrics .line {
+  padding: 9px 0;
+}
+.acmetrics .line b {
+  font-size: 15px;
+}
+.acroom .between {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.acroom .lesson {
+  width: 100%;
+}
+.acroom .paper {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .baselineBanner {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 18px;
+    padding: 20px;
+  }
+  .blockrow .blockbar {
+    display: none;
+  }
+  .acfields,
+  .trackgrid {
+    grid-template-columns: 1fr;
+  }
+  .acroom .studyhead h1 {
+    margin: 12px 0 3px;
+  }
+  .acroom .studyhead .minor {
+    margin-bottom: 4px;
+  }
+  .academyBody {
+    gap: 15px;
+  }
+  .acroom .radio span {
+    font-size: 13px;
+  }
+  .acroom .lesson {
+    padding: 18px;
+  }
+  .academyBody .check {
+    font-size: 14px;
+  }
+  .acroom .protected {
+    font-size: 13px;
+  }
+  .acroom fieldset {
+    min-inline-size: 0;
+  }
+  .acminor {
+    gap: 15px;
+  }
+  .blockrow .duedate {
+    min-width: 46px;
+  }
+  .acrefs a {
+    display: inline;
+  }
+  .acroom .primary {
+    width: 100%;
+  }
+}

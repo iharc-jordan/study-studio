@@ -1,0 +1,61 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ios/**
+      - web/**
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - ios/**
+      - web/**
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: ${{ matrix.device }} · ${{ matrix.appearance }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone
+            appearance: light
+          - device: iPad
+            appearance: dark
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Xcode
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen --version
+      - name: Test lessons, saved work and native services
+        env:
+          SIMULATOR_KIND: ${{ matrix.device }}
+          SIMULATOR_APPEARANCE: ${{ matrix.appearance }}
+        run: bash ios/simulator.sh
+      - name: Publish simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: StudyStudio-${{ matrix.device }}-${{ matrix.appearance }}-${{ github.run_attempt }}
+          path: ios/build/screenshots*/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
